@@ -60,11 +60,11 @@ impl VectorClock {
     pub fn happens_before(&self, other: &VectorClock) -> bool {
         let mut have_earlier_epoch = false;
         for (thread_id, epoch) in &self.epochs {
-            let other_epoch = other.epochs.get(thread_id).unwrap_or(&0);
-            if epoch > other_epoch {
+            let other_epoch = other.get_epoch(*thread_id);
+            if *epoch > other_epoch {
                 return false;
             }
-            have_earlier_epoch |= epoch < other_epoch;
+            have_earlier_epoch |= *epoch < other_epoch;
         }
         // Any missing thread ids have an implicit epoch of 0, thus they are
         // earlier than the epochs present in the other clock
