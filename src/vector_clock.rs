@@ -33,6 +33,8 @@ impl VectorClock {
     }
 
     // Return the epoch for the given thread id.
+    //
+    // Returns the default value (0) for missing thread ids.
     pub fn get_epoch(&self, thread_id: ThreadID) -> Epoch {
         return self.epochs.get(&thread_id).copied().unwrap_or_default();
     }
