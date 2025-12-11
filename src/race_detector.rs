@@ -150,62 +150,70 @@ impl RaceDetector {
         }
     }
 
+    fn map_var<F, T>(&self, vaddr: Addr, mut f: F) -> T where F: FnMut(&mut Var) -> T {
+        let mut var_map = self.vars.lock().unwrap();
+        let var = var_map.entry(vaddr).or_insert_with(|| Var::new());
+        f(var)
+    }
+
     // Handle a read of vaddr by thread.
     //
     // Returns Some(Access) when a race is detected (though the returned access
     // will always be a write).
     pub fn handle_read(&self, thread: &Thread, vaddr: Addr) -> Option<Access> {
-        let mut var_map = self.vars.lock().unwrap();
-        let var = var_map.entry(vaddr).or_insert_with(|| Var::new());
-        var.add_read(thread);
-        // Check for a write-read race
-        var.last_write
-            .as_ref()
-            .filter(|last_write| last_write.epoch > thread.vclock.get_epoch(last_write.thread_id))
-            .map(|last_write| Access::Write(last_write.clone()))
+        self.map_var(vaddr, |var| {
+            var.add_read(thread);
+            // Check for a write-read race
+            var.last_write
+                .as_ref()
+                .filter(|last_write| last_write.epoch > thread.vclock.get_epoch(last_write.thread_id))
+                .map(|last_write| Access::Write(last_write.clone()))
+        })
     }
 
     // Handle a write to vaddr by thread
     //
     // Returns Some(Access) when a race is detected.
     pub fn handle_write(&self, thread: &Thread, vaddr: Addr) -> Option<Access> {
-        let mut var_map = self.vars.lock().unwrap();
-        let var = var_map.entry(vaddr).or_insert_with(|| Var::new());
-        let acc = ThreadAndEpoch {
-            thread_id: thread.id,
-            epoch: thread.epoch(),
-        };
-        let maybe_last_write = var.last_write.replace(acc);
+        self.map_var(vaddr, |var| {
+            let acc = ThreadAndEpoch {
+                thread_id: thread.id,
+                epoch: thread.epoch(),
+            };
+            let maybe_last_write = var.last_write.replace(acc);
 
-        // Check for a write-write race
-        if let Some(last_write) = maybe_last_write {
-            if !(last_write.epoch <= thread.vclock.get_epoch(last_write.thread_id)) {
-                return Some(Access::Write(last_write));
+            // Check for a write-write race
+            if let Some(last_write) = maybe_last_write {
+                if !(last_write.epoch <= thread.vclock.get_epoch(last_write.thread_id)) {
+                    return Some(Access::Write(last_write));
+                }
             }
-        }
 
-        // Check for a read-write race
-        for read in &var.reads {
-            if !(read.epoch <= thread.vclock.get_epoch(read.thread_id)) {
-                return Some(Access::Read(read.clone()));
+            // Check for a read-write race
+            for read in &var.reads {
+                if !(read.epoch <= thread.vclock.get_epoch(read.thread_id)) {
+                    return Some(Access::Read(read.clone()));
+                }
             }
-        }
 
-        None
+            None
+        })
+    }
+
+    fn map_lock<F, T>(&self, laddr: Addr, mut f: F) -> T where F: FnMut(&mut Lock) -> T{
+        let mut lock_map = self.locks.lock().unwrap();
+        let lock = lock_map.entry(laddr).or_insert_with(|| Lock::new());
+        f(lock)
     }
 
     // Handle a lock of of laddr by thread
     pub fn handle_lock(&self, thread: &mut Thread, laddr: Addr) {
-        let mut lock_map = self.locks.lock().unwrap();
-        let lock = lock_map.entry(laddr).or_insert_with(|| Lock::new());
-        lock.acquire(thread);
+        self.map_lock(laddr, |lock| lock.acquire(thread));
     }
 
     // Handle an unlock of laddr by thread
     pub fn handle_unlock(&self, thread: &mut Thread, laddr: Addr) {
-        let mut lock_map = self.locks.lock().unwrap();
-        let lock = lock_map.entry(laddr).or_insert_with(|| Lock::new());
-        lock.release(thread);
+        self.map_lock(laddr, |lock| lock.release(thread));
     }
 }
 
