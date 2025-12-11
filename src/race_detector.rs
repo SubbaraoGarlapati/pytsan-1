@@ -62,10 +62,10 @@ impl Access {
         Access::Write(ThreadAndEpoch::new(thread.id, thread.epoch()))
     }
 
-    pub fn kind(&self) -> String {
+    pub fn kind_str(&self) -> &'static str {
         match self {
-            Access::Read(_) => "read".to_string(),
-            Access::Write(_) => "write".to_string(),
+            Access::Read(_) => "read",
+            Access::Write(_) => "write",
         }
     }
 }
