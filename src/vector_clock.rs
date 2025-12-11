@@ -66,10 +66,22 @@ impl VectorClock {
             }
             have_earlier_epoch |= *epoch < other_epoch;
         }
-        // Any missing thread ids have an implicit epoch of 0, thus they are
-        // earlier than the epochs present in the other clock
-        have_earlier_epoch |= self.epochs.len() < other.epochs.len();
-        have_earlier_epoch
+
+        if have_earlier_epoch {
+            return true;
+        }
+
+        // Check thread ids that are present in other but not in self
+        for (thread_id, epoch) in &other.epochs {
+            // Any thread that is present in other but missing from self
+            // already satisfies A[t] <= B[t]: missing threads have an epoch of
+            // 0.
+            if self.get_epoch(*thread_id) < *epoch {
+                return true;
+            }
+        }
+
+        false
     }
 }
 
