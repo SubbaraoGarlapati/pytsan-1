@@ -77,6 +77,8 @@ struct Var {
     last_write: Option<ThreadAndEpoch>,
     // A circular buffer of the last MAX_VAR_READS reads
     reads: SmallVec<[ThreadAndEpoch; MAX_VAR_READS]>,
+    // The location in reads that will be overwritten when a new read is added
+    // and the vector is full.
     evict_idx: usize,
 }
 
