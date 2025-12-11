@@ -1,4 +1,4 @@
-use smallvec::SmallVec;
+use std::cmp;
 use std::collections::HashMap;
 use std::option::Option;
 use std::sync::Mutex;
@@ -31,17 +31,17 @@ impl Lock {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy,  Debug, PartialEq)]
 pub struct ThreadAndEpoch {
     thread_id: ThreadID,
     epoch: Epoch,
 }
 
 impl ThreadAndEpoch {
-    pub fn new(thread_id: ThreadID, epoch: Epoch) -> Self {
+    pub fn new(thread: &Thread) -> Self {
         Self {
-            thread_id: thread_id,
-            epoch: epoch,
+            thread_id: thread.id,
+            epoch: thread.epoch(),
         }
     }
 }
@@ -55,11 +55,11 @@ pub enum Access {
 
 impl Access {
     pub fn new_read(thread: &Thread) -> Access {
-        Access::Read(ThreadAndEpoch::new(thread.id, thread.epoch()))
+        Access::Read(ThreadAndEpoch::new(thread))
     }
 
     pub fn new_write(thread: &Thread) -> Access {
-        Access::Write(ThreadAndEpoch::new(thread.id, thread.epoch()))
+        Access::Write(ThreadAndEpoch::new(thread))
     }
 
     pub fn kind_str(&self) -> &'static str {
@@ -76,7 +76,9 @@ const MAX_VAR_READS: usize = 4;
 struct Var {
     last_write: Option<ThreadAndEpoch>,
     // A circular buffer of the last MAX_VAR_READS reads
-    reads: SmallVec<[ThreadAndEpoch; MAX_VAR_READS]>,
+    reads: [ThreadAndEpoch; MAX_VAR_READS],
+    // The number of items in reads
+    num_reads: usize,
     // The location in reads that will be overwritten when a new read is added
     // and the vector is full.
     evict_idx: usize,
@@ -86,22 +88,56 @@ impl Var {
     fn new() -> Self {
         Self {
             last_write: None,
-            reads: SmallVec::<[ThreadAndEpoch; MAX_VAR_READS]>::new(),
+            reads: [ThreadAndEpoch{thread_id: 0, epoch: 0}; MAX_VAR_READS],
+            num_reads: 0,
             evict_idx: 0,
         }
     }
 
     fn add_read(&mut self, thread: &Thread) {
-        let acc = ThreadAndEpoch {
-            thread_id: thread.id,
-            epoch: thread.epoch(),
-        };
-        if self.reads.len() < MAX_VAR_READS {
-            self.reads.push(acc);
-        } else {
-            self.reads[self.evict_idx] = acc;
-        }
+        self.reads[self.evict_idx] = ThreadAndEpoch::new(thread);
+        self.num_reads = cmp::min(self.num_reads + 1, MAX_VAR_READS);
         self.evict_idx = (self.evict_idx + 1) % MAX_VAR_READS;
+    }
+
+    // Get the read at offset idx, where an idx of 0 get the most recent read
+    // and MAX_VAR_READS - 1 returns the oldest read.
+    fn get_read(&self, idx: usize) -> Option<ThreadAndEpoch> {
+        if idx >= self.num_reads {
+            return None;
+        }
+        let idx = self.evict_idx.wrapping_sub(idx).wrapping_sub(1) % MAX_VAR_READS;
+        Some(self.reads[idx])
+    }
+
+    fn iter_reads<'a>(&'a self) -> VarReadIterator<'a> {
+        VarReadIterator::new(self)
+    }
+}
+
+// Iterator over a Var's reads, from newest to oldest
+struct VarReadIterator<'a> {
+    var: &'a Var,
+    // Current index into reads
+    idx: usize,
+}
+
+impl<'a> VarReadIterator<'a> {
+    fn new(var: &'a Var) -> Self {
+        VarReadIterator {
+            var: var,
+            idx: 0,
+        }
+    }
+}
+
+impl<'a> Iterator for VarReadIterator<'a> {
+    type Item = ThreadAndEpoch;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let idx = self.idx;
+        self.idx += 1;
+        self.var.get_read(idx)
     }
 }
 
@@ -192,7 +228,7 @@ impl RaceDetector {
             }
 
             // Check for a read-write race
-            for read in &var.reads {
+            for read in var.iter_reads() {
                 if !(read.epoch <= thread.vclock.get_epoch(read.thread_id)) {
                     return Some(Access::Read(read.clone()));
                 }
@@ -391,5 +427,38 @@ mod tests {
             let res = rd.handle_write(&t1, vaddr);
             assert!(res.is_none());
         }];
+    }
+
+    #[test]
+    fn test_var() {
+        let mut var = Var::new();
+
+        // Out of bound accesses should return None
+        for i in 0..MAX_VAR_READS {
+            assert!(var.get_read(i).is_none());
+        }
+        assert!(var.get_read(MAX_VAR_READS * 10).is_none());
+
+        // We should be able to retrieve any reads we add
+        let mut thread = Thread::new(123);
+        var.add_read(&thread);
+        assert_eq!(var.get_read(0).unwrap(), ThreadAndEpoch::new(&thread));
+
+        // We should overwrite old reads once the buffer is full
+        let mut accs: Vec<ThreadAndEpoch> = Vec::new();
+        for _ in 0..MAX_VAR_READS {
+            thread.incr_epoch();
+            var.add_read(&thread);
+            accs.push(ThreadAndEpoch::new(&thread));
+        }
+        accs.reverse();
+        for i in 0..MAX_VAR_READS {
+            assert_eq!(accs[i], var.get_read(i).unwrap());
+        }
+
+        // Iterate over reads
+        for (i, read) in var.iter_reads().enumerate() {
+            assert_eq!(accs[i], read);
+        }
     }
 }

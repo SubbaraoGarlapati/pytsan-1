@@ -38,4 +38,8 @@ impl Thread {
     pub fn epoch(&self) -> Epoch {
         return self.vclock.get_epoch(self.id);
     }
+
+    pub fn incr_epoch(&mut self) {
+        self.vclock.incr(self.id)
+    }
 }
