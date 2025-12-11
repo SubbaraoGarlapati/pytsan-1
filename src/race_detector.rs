@@ -101,7 +101,7 @@ impl Var {
         } else {
             self.reads[self.evict_idx] = acc;
         }
-        self.evict_idx += self.evict_idx % MAX_VAR_READS;
+        self.evict_idx = (self.evict_idx + 1) % MAX_VAR_READS;
     }
 }
 
