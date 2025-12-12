@@ -31,7 +31,7 @@ impl Lock {
     }
 }
 
-#[derive(Clone, Copy,  Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ThreadAndEpoch {
     thread_id: ThreadID,
     epoch: Epoch,
@@ -88,7 +88,10 @@ impl Var {
     fn new() -> Self {
         Self {
             last_write: None,
-            reads: [ThreadAndEpoch{thread_id: 0, epoch: 0}; MAX_VAR_READS],
+            reads: [ThreadAndEpoch {
+                thread_id: 0,
+                epoch: 0,
+            }; MAX_VAR_READS],
             num_reads: 0,
             evict_idx: 0,
         }
@@ -124,10 +127,7 @@ struct VarReadIterator<'a> {
 
 impl<'a> VarReadIterator<'a> {
     fn new(var: &'a Var) -> Self {
-        VarReadIterator {
-            var: var,
-            idx: 0,
-        }
+        VarReadIterator { var: var, idx: 0 }
     }
 }
 
@@ -188,7 +188,10 @@ impl RaceDetector {
         }
     }
 
-    fn map_var<F, T>(&self, vaddr: Addr, mut f: F) -> T where F: FnMut(&mut Var) -> T {
+    fn map_var<F, T>(&self, vaddr: Addr, mut f: F) -> T
+    where
+        F: FnMut(&mut Var) -> T,
+    {
         let mut var_map = self.vars.lock().unwrap();
         let var = var_map.entry(vaddr).or_insert_with(|| Var::new());
         f(var)
@@ -204,7 +207,9 @@ impl RaceDetector {
             // Check for a write-read race
             var.last_write
                 .as_ref()
-                .filter(|last_write| last_write.epoch > thread.vclock.get_epoch(last_write.thread_id))
+                .filter(|last_write| {
+                    last_write.epoch > thread.vclock.get_epoch(last_write.thread_id)
+                })
                 .map(|last_write| Access::Write(last_write.clone()))
         })
     }
@@ -238,7 +243,10 @@ impl RaceDetector {
         })
     }
 
-    fn map_lock<F, T>(&self, laddr: Addr, mut f: F) -> T where F: FnMut(&mut Lock) -> T{
+    fn map_lock<F, T>(&self, laddr: Addr, mut f: F) -> T
+    where
+        F: FnMut(&mut Lock) -> T,
+    {
         let mut lock_map = self.locks.lock().unwrap();
         let lock = lock_map.entry(laddr).or_insert_with(|| Lock::new());
         f(lock)
