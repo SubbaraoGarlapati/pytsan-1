@@ -1,4 +1,15 @@
+use pyo3::prelude::*;
+use std::ffi::c_void;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use crate::vector_clock::{Epoch, ThreadID, VectorClock};
+
+static NEXT_THREAD_ID: AtomicU32 = AtomicU32::new(0);
+
+fn get_next_thread_id() -> ThreadID {
+    return NEXT_THREAD_ID.fetch_add(1, Ordering::Relaxed);
+}
 
 #[derive(Debug)]
 pub struct Thread {
@@ -41,5 +52,56 @@ impl Thread {
 
     pub fn incr_epoch(&mut self) {
         self.vclock.incr(self.id)
+    }
+}
+
+// Manages the lifetime of per-thread state
+#[pyclass]
+struct ThreadHolder {
+    #[allow(dead_code)]
+    thread: Pin<Box<Thread>>,
+}
+
+// Construct a new Thread whose lifetime is the same as the current
+// PyThreadState
+fn new_thread() -> *mut Thread {
+    let id = get_next_thread_id();
+    let mut thread = Box::pin(Thread::new(id));
+    let thread_ptr: *mut Thread = &mut *thread;
+    let result = Python::attach(|py| -> PyResult<()> {
+        let holder = Bound::new(py, ThreadHolder { thread: thread })?;
+        let pytsan = py.import("pytsan")?;
+        let threads = pytsan.getattr("_THREADS")?;
+        let name = format!("thread_{}", id);
+        threads.setattr(name, holder)?;
+        Ok(())
+    });
+    match result {
+        Ok(()) => thread_ptr,
+        Err(pyerr) => {
+            let _ = Python::attach(|py| -> PyResult<()> {
+                pyerr.restore(py);
+                Ok(())
+            });
+            std::ptr::null_mut()
+        }
+    }
+}
+
+unsafe extern "C" {
+    fn PyTSAN_GetThread() -> *mut c_void;
+    fn PyTSAN_SetThread(thread: *mut c_void);
+}
+
+// Get the Thread for the current PyThreadState, creating it if one doesn't
+// exist
+pub fn get_or_create_thread() -> *mut Thread {
+    unsafe {
+        let mut thread = PyTSAN_GetThread() as *mut Thread;
+        if thread.is_null() {
+            thread = new_thread();
+            PyTSAN_SetThread(thread as *mut c_void);
+        }
+        thread
     }
 }

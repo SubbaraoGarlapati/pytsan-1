@@ -1,10 +1,21 @@
+use pyo3::ffi;
+use pyo3::prelude::*;
+use pyo3::types::PyString;
 use std::cmp;
 use std::collections::HashMap;
+use std::ffi::CStr;
+use std::ffi::c_int;
+use std::fmt;
+use std::io;
 use std::option::Option;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex, OnceLock};
 
-use crate::thread::Thread;
+use crate::thread::{Thread, get_or_create_thread};
 use crate::vector_clock::{Epoch, ThreadID, VectorClock};
+
+static DETECTOR: LazyLock<RaceDetector> = LazyLock::new(|| RaceDetector::new());
+
+static RACE_LOG: OnceLock<Mutex<Box<dyn io::Write + Send>>> = OnceLock::new();
 
 type Addr = usize;
 
@@ -261,6 +272,138 @@ impl RaceDetector {
     pub fn handle_unlock(&self, thread: &mut Thread, laddr: Addr) {
         self.map_lock(laddr, |lock| lock.release(thread));
     }
+}
+
+struct CallStackEntry {
+    filename: String,
+    codename: String,
+    lineno: i32,
+}
+
+impl fmt::Display for CallStackEntry {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(
+            f,
+            "file '{}', line {}, code {}",
+            self.filename, self.lineno, self.codename
+        )
+    }
+}
+
+fn getattr_as_string(code: &Bound<'_, PyAny>, attr: &str) -> PyResult<String> {
+    Ok(code.getattr(attr)?.cast::<PyString>()?.to_str()?.to_owned())
+}
+
+fn get_cse(frame: &Bound<'_, PyAny>) -> PyResult<CallStackEntry> {
+    let lineno: i32 = frame.getattr("f_lineno")?.extract()?;
+    let code = frame.getattr("f_code")?;
+    let co_filename = getattr_as_string(&code, "co_filename")?;
+    let co_name = getattr_as_string(&code, "co_name")?;
+    Ok(CallStackEntry {
+        filename: co_filename,
+        codename: co_name,
+        lineno: lineno,
+    })
+}
+
+const NO_PYFRAME: &CStr = ffi::c_str!("Failed to get Python frame");
+
+fn get_topmost_frame<'py>(py: Python<'py>) -> Bound<'py, PyAny> {
+    unsafe {
+        let frame_obj = ffi::PyEval_GetFrame() as *mut ffi::PyObject;
+        if frame_obj.is_null() {
+            ffi::Py_FatalError(NO_PYFRAME.as_ptr() as *const i8);
+        }
+        // PyEval_GetFrame returns a borrowed reference
+        Bound::from_borrowed_ptr(py, frame_obj)
+    }
+}
+
+fn get_py_stack<'py>(py: Python<'py>) -> PyResult<Vec<CallStackEntry>> {
+    let mut stack: Vec<CallStackEntry> = Vec::new();
+    let mut frame = get_topmost_frame(py);
+    while !frame.is_none() {
+        let entry = get_cse(&frame)?;
+        stack.push(entry);
+        frame = frame.getattr("f_back")?;
+    }
+    Ok(stack)
+}
+
+fn map_thread<F>(mut f: F) -> c_int
+where
+    F: FnMut(&mut Thread),
+{
+    let thread = get_or_create_thread();
+    if thread.is_null() {
+        return -1;
+    }
+    unsafe {
+        f(&mut *thread);
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn PyTSAN_HandleLock(lock: *const ffi::PyObject) -> c_int {
+    map_thread(|thread| DETECTOR.handle_lock(thread, lock as Addr))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn PyTSAN_HandleUnlock(lock: *const ffi::PyObject) -> c_int {
+    map_thread(|thread| DETECTOR.handle_unlock(thread, lock as Addr))
+}
+
+fn report_race(vaddr: Addr, cur_acc: &Access, prev_acc: &Access) -> io::Result<()> {
+    let cur_stack = Python::attach(|py| {
+        let res = get_py_stack(py);
+        res.unwrap_or_else(|pyerr| {
+            pyerr.write_unraisable(py, None);
+            Vec::new()
+        })
+    });
+    let mut log = RACE_LOG
+        .get_or_init(|| Mutex::new(Box::new(io::stderr())))
+        .lock()
+        .unwrap();
+    writeln!(
+        log,
+        "{}-{} race on {} detected:",
+        prev_acc.kind_str(),
+        cur_acc.kind_str(),
+        vaddr
+    )?;
+    writeln!(log, "Current Python stack:")?;
+    for entry in &cur_stack {
+        writeln!(log, "{}", entry)?;
+    }
+    Ok(())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn PyTSAN_HandleWrite(obj: *const ffi::PyObject) -> c_int {
+    map_thread(|thread| {
+        let vaddr = obj as Addr;
+        let result = DETECTOR.handle_write(thread, vaddr);
+        if let Some(acc) = result {
+            if let Err(e) = report_race(vaddr, &Access::new_write(thread), &acc) {
+                eprintln!("failed to report race: {e}");
+            }
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn PyTSAN_HandleRead(obj: *const ffi::PyObject) -> c_int {
+    map_thread(|thread| {
+        let vaddr = obj as Addr;
+        let result = DETECTOR.handle_read(thread, vaddr);
+        if let Some(write) = result {
+            if let Err(e) = report_race(vaddr, &Access::new_read(thread), &write) {
+                eprintln!("failed to report race: {e}");
+            }
+        }
+    })
 }
 
 #[cfg(test)]
