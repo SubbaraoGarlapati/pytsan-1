@@ -29,7 +29,7 @@ jobs:
       - name: Rustfmt Check
         uses: actions-rust-lang/rustfmt@v1
 
-  integration-test-313
+  integration-test-313:
     runs-on: ubuntu-latest
 
       - name: Checkout code
