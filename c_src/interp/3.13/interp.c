@@ -601,4 +601,4 @@ int PyTSAN_InitInterp() {
     return 0;
 }
 
-#include "borrowed.c"
+#include "borrowed.c.h"
