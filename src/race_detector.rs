@@ -330,13 +330,12 @@ fn map_thread<F>(mut f: F) -> c_int
 where
     F: FnMut(&mut Thread),
 {
-    let thread = get_or_create_thread();
-    if thread.is_null() {
+    let raw_thread = get_or_create_thread();
+    if raw_thread.is_null() {
         return -1;
     }
-    unsafe {
-        f(&mut *thread);
-    }
+    let t = unsafe { &mut *raw_thread };
+    f(t);
     0
 }
 
