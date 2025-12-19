@@ -58,6 +58,8 @@ impl Thread {
 // Manages the lifetime of per-thread state
 #[pyclass]
 struct ThreadHolder {
+    // Pragma needed to suppress a warning that `thread` is never read (because
+    // we only use this struct to manage the lifetime of the thread).
     #[allow(dead_code)]
     thread: Pin<Box<Thread>>,
 }
