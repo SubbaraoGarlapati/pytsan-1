@@ -64,6 +64,8 @@ struct ThreadHolder {
 
 // Construct a new Thread whose lifetime is the same as the current
 // PyThreadState
+//
+// Returns null on error with a Python exception set.
 fn new_thread() -> *mut Thread {
     let id = get_next_thread_id();
     let mut thread = Box::pin(Thread::new(id));
