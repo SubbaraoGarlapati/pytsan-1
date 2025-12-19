@@ -8,7 +8,7 @@ fn main() {
     }
     const SCRIPT: &str = r#"
 import sysconfig
-print(sysconfig.get_config_var("CONFINCLUDEPY"))
+print(sysconfig.get_path("platinclude"))
 "#;
     let output = interp_config.run_python_script(SCRIPT).unwrap();
     let python_include_dir = Path::new(output.trim());
