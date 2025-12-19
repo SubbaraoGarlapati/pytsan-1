@@ -299,7 +299,11 @@ fn get_cse(frame: &Bound<'_, PyAny>) -> PyResult<CallStackEntry> {
     let code = frame.getattr("f_code")?;
     let filename = getattr_as_string(&code, "co_filename")?;
     let codename = getattr_as_string(&code, "co_name")?;
-    Ok(CallStackEntry { filename, codename, lineno })
+    Ok(CallStackEntry {
+        filename,
+        codename,
+        lineno,
+    })
 }
 
 const NO_PYFRAME: &CStr = ffi::c_str!("Failed to get Python frame");
