@@ -6,7 +6,7 @@ set -o pipefail
 IN_VENV=$(python3 -c "import sys; print(sys.prefix != sys.base_prefix)")
 
 if [[ "${IN_VENV}" == "True" ]]; then
-    echo "ERROR: It looks like a virtual environtment is currently active." \
+    echo "ERROR: It looks like a virtual environment is currently active." \
          "Please deactivate it and rerun this script."
     exit 1
 fi
