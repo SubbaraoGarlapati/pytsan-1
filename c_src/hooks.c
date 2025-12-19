@@ -7,6 +7,8 @@
 
 #include "pytsan.h"
 
+#define ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]))
+
 typedef struct {
     const char* method_name;
     PyCFunction replacement;
@@ -47,8 +49,7 @@ static Hook lock_hooks[] = {
   ALIAS_HOOK("acquire_lock", PyTSAN_lock_acquire),
   ALIAS_HOOK("release_lock", PyTSAN_lock_release),
   ALIAS_HOOK("__enter__", PyTSAN_lock_acquire),
-  ALIAS_HOOK("__exit__", PyTSAN_lock_release),
-  {0}
+  ALIAS_HOOK("__exit__", PyTSAN_lock_release)
 };
 
 DEFINE_KW_HOOK(PyTSAN_rlock_acquire, PyTSAN_HandleLock)
@@ -58,8 +59,7 @@ static const Hook rlock_hooks[] = {
   HOOK("acquire", PyTSAN_rlock_acquire),
   HOOK("release", PyTSAN_rlock_release),
   ALIAS_HOOK("__enter__", PyTSAN_rlock_acquire),
-  ALIAS_HOOK("__exit__", PyTSAN_rlock_release),
-  {0}
+  ALIAS_HOOK("__exit__", PyTSAN_rlock_release)
 };
 
 typedef struct {
@@ -95,11 +95,7 @@ static void free_hook_binding(HookBinding* binding) {
     free(binding);
 }
 
-static HookBinding* make_hook_binding(PyTypeObject* type, const Hook* hooks) {
-    size_t num_hooks = 0;
-    for (const Hook* hook = hooks; hook->method_name != NULL; hook++) {
-        num_hooks++;
-    }
+static HookBinding* make_hook_binding(PyTypeObject* type, const Hook* hooks, size_t num_hooks) {
     HookBinding* binding = calloc(1, sizeof(HookBinding) + sizeof(PyMethodDescrObject*) * num_hooks);
     if (binding == NULL) {
         PyErr_NoMemory();
@@ -161,7 +157,7 @@ int PyTSAN_InitHooks() {
         goto done;
     }
 
-    lock_binding = make_hook_binding(lock_type, lock_hooks);
+    lock_binding = make_hook_binding(lock_type, lock_hooks, ARRAY_SIZE(lock_hooks));
     if (lock_binding == NULL) {
         res = -1;
         goto done;
@@ -173,7 +169,7 @@ int PyTSAN_InitHooks() {
         goto done;
     }
 
-    rlock_binding = make_hook_binding(rlock_type, rlock_hooks);
+    rlock_binding = make_hook_binding(rlock_type, rlock_hooks, ARRAY_SIZE(rlock_hooks));
     if (rlock_binding == NULL) {
         res = -1;
         goto done;
