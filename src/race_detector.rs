@@ -297,13 +297,9 @@ fn getattr_as_string(code: &Bound<'_, PyAny>, attr: &str) -> PyResult<String> {
 fn get_cse(frame: &Bound<'_, PyAny>) -> PyResult<CallStackEntry> {
     let lineno: i32 = frame.getattr("f_lineno")?.extract()?;
     let code = frame.getattr("f_code")?;
-    let co_filename = getattr_as_string(&code, "co_filename")?;
-    let co_name = getattr_as_string(&code, "co_name")?;
-    Ok(CallStackEntry {
-        filename: co_filename,
-        codename: co_name,
-        lineno: lineno,
-    })
+    let filename = getattr_as_string(&code, "co_filename")?;
+    let codename = getattr_as_string(&code, "co_name")?;
+    Ok(CallStackEntry { filename, codename, lineno })
 }
 
 const NO_PYFRAME: &CStr = ffi::c_str!("Failed to get Python frame");
