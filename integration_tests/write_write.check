@@ -1,0 +1,3 @@
+; CHECK: write-write race
+; CHECK-NEXT: Current Python stack:
+; CHECK-NEXT: file '{{[^']+}}', line 8, code writer
