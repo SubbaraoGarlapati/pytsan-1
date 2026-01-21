@@ -10,7 +10,7 @@ increasingly want good tools, which Python currently lacks, for verifying the
 correctness of multi-threaded programs. While this hasn't been a problem in the
 past, especially when compared with other programming languages, we suspect
 that this is a consequence of Python's implementation of threads. Historically,
-Python threads could not be used to accelerate CPU-bound workloads, so
+Python threads could not concurrently access Python objects, so
 programmers reached for them less frequently. And even when they did, the GIL
 masked concurrency bugs. We expect this dynamic to shift over the next few
 years. Python programmers will write significantly more multi-threaded code to
