@@ -16,7 +16,7 @@ masked concurrency bugs. We expect this dynamic to shift over the next few
 years. Python programmers will write significantly more multi-threaded code to
 take advantage of free-threading. Consequently, concurrency bugs will become
 more of an issue as 1) there is more multi-threaded code and 2) the GIL is not
-around to hide the bugs.
+around to hide most of the bugs.
 
 Here are a few examples of concurrency bugs in real-world Python code that we
 aim to catch with PyTSAN:
