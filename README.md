@@ -28,7 +28,11 @@ aim to catch with PyTSAN:
 ## Usage
 
 PyTSAN is a dynamic race-detector; it can only detect bugs by observing a
-running Python program.  To use PyTSAN, import it, enable it, and then execute
+running Python program. It's worth noting that PyTSAN can be used (and is useful)
+for both the default (with GIL) build as well as the free-threaded (no GIL)
+builds of Python. The issues that it uncovers apply to both builds, though
+they may be more likely to be observable in the free-threaded build due to the
+absence of the GIL. To use PyTSAN, import it, enable it, and then execute
 the code you want to check using multiple threads:
 
 ```py
