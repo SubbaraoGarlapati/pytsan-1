@@ -10,7 +10,7 @@ use std::io;
 use std::option::Option;
 use std::sync::{LazyLock, Mutex, OnceLock};
 
-use crate::reftracer::{register_reftracer_callback, RefTracerEvent};
+use crate::reftracer::{RefTracerEvent, register_reftracer_callback};
 use crate::thread::{Thread, get_or_create_thread};
 use crate::vector_clock::{Epoch, ThreadID, VectorClock};
 

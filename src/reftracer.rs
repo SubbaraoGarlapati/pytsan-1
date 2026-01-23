@@ -10,7 +10,7 @@ use std::sync::{Mutex, Once};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RefTracerEvent {
     Create = 0,  // PyRefTracer_CREATE
-    Destroy = 1,  // PyRefTracer_DESTROY
+    Destroy = 1, // PyRefTracer_DESTROY
 }
 
 pub type RefTracerCallback = fn(usize, RefTracerEvent);
@@ -19,8 +19,7 @@ static CALLBACKS: Mutex<Vec<RefTracerCallback>> = Mutex::new(Vec::new());
 
 static INIT: Once = Once::new();
 
-type PyRefTracer =
-    Option<extern "C" fn(*mut PyObject, RefTracerEvent, *mut c_void) -> c_int>;
+type PyRefTracer = Option<extern "C" fn(*mut PyObject, RefTracerEvent, *mut c_void) -> c_int>;
 
 unsafe extern "C" {
     fn PyRefTracer_SetTracer(tracer: PyRefTracer, data: *mut c_void) -> c_int;
