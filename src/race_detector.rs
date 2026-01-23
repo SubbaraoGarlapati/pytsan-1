@@ -2,11 +2,13 @@ use pyo3::ffi;
 use pyo3::prelude::*;
 use pyo3::types::PyString;
 use std::cmp;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::CStr;
 use std::ffi::c_int;
 use std::fmt;
+use std::hash::Hash;
 use std::io;
+use std::ops::DerefMut;
 use std::option::Option;
 use std::sync::{LazyLock, Mutex, OnceLock};
 
@@ -14,6 +16,10 @@ use crate::thread::{Thread, get_or_create_thread};
 use crate::vector_clock::{Epoch, ThreadID, VectorClock};
 
 static DETECTOR: LazyLock<RaceDetector> = LazyLock::new(|| RaceDetector::new());
+
+// Tracks unique races that have been reported to avoid duplicate reports.
+static REPORTED_RACES: LazyLock<Mutex<HashSet<Race>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
 
 static RACE_LOG: OnceLock<Mutex<Box<dyn io::Write + Send>>> = OnceLock::new();
 
@@ -71,13 +77,6 @@ impl Access {
 
     pub fn new_write(thread: &Thread) -> Access {
         Access::Write(ThreadAndEpoch::new(thread))
-    }
-
-    pub fn kind_str(&self) -> &'static str {
-        match self {
-            Access::Read(_) => "read",
-            Access::Write(_) => "write",
-        }
     }
 }
 
@@ -274,6 +273,31 @@ impl RaceDetector {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+enum AccessKind {
+    Read,
+    Write,
+}
+
+impl From<&Access> for AccessKind {
+    fn from(access: &Access) -> Self {
+        match access {
+            Access::Read(_) => AccessKind::Read,
+            Access::Write(_) => AccessKind::Write,
+        }
+    }
+}
+
+impl AccessKind {
+    pub fn to_str(&self) -> &'static str {
+        match self {
+            AccessKind::Read => "read",
+            AccessKind::Write => "write",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct CallStackEntry {
     filename: String,
     codename: String,
@@ -353,30 +377,60 @@ pub extern "C" fn PyTSAN_HandleUnlock(lock: *const ffi::PyObject) -> c_int {
     map_thread(|thread| DETECTOR.handle_unlock(thread, lock as Addr))
 }
 
-fn report_race(vaddr: Addr, cur_acc: &Access, prev_acc: &Access) -> io::Result<()> {
-    let cur_stack = Python::attach(|py| {
-        let res = get_py_stack(py);
-        res.unwrap_or_else(|pyerr| {
-            pyerr.write_unraisable(py, None);
-            Vec::new()
-        })
-    });
+// Key used to identify unique races for deduplication.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct Race {
+    cur_stack: Vec<CallStackEntry>,
+    cur_access: AccessKind,
+    prev_access: AccessKind,
+}
+
+impl Race {
+    fn new(cur_access: &Access, prev_access: &Access) -> Self {
+        let cur_stack = Python::attach(|py| {
+            let res = get_py_stack(py);
+            res.unwrap_or_else(|pyerr| {
+                pyerr.write_unraisable(py, None);
+                Vec::new()
+            })
+        });
+        Self {
+            cur_stack: cur_stack,
+            cur_access: cur_access.into(),
+            prev_access: prev_access.into(),
+        }
+    }
+}
+
+fn report_race(vaddr: Addr, race: Race, log: &mut impl io::Write) -> io::Result<()> {
+    {
+        let mut reported = REPORTED_RACES.lock().unwrap();
+        if reported.contains(&race) {
+            // Race was already reported, skip
+            return Ok(());
+        }
+        reported.insert(race.clone());
+    }
+    writeln!(
+        log,
+        "{}-{} race on {} detected:",
+        race.prev_access.to_str(),
+        race.cur_access.to_str(),
+        vaddr
+    )?;
+    writeln!(log, "Current Python stack:")?;
+    for entry in &race.cur_stack {
+        writeln!(log, "{}", entry)?;
+    }
+    Ok(())
+}
+
+fn report_race_to_log(vaddr: Addr, race: Race) -> io::Result<()> {
     let mut log = RACE_LOG
         .get_or_init(|| Mutex::new(Box::new(io::stderr())))
         .lock()
         .unwrap();
-    writeln!(
-        log,
-        "{}-{} race on {} detected:",
-        prev_acc.kind_str(),
-        cur_acc.kind_str(),
-        vaddr
-    )?;
-    writeln!(log, "Current Python stack:")?;
-    for entry in &cur_stack {
-        writeln!(log, "{}", entry)?;
-    }
-    Ok(())
+    report_race(vaddr, race, log.deref_mut())
 }
 
 #[unsafe(no_mangle)]
@@ -385,7 +439,8 @@ pub extern "C" fn PyTSAN_HandleWrite(obj: *const ffi::PyObject) -> c_int {
         let vaddr = obj as Addr;
         let result = DETECTOR.handle_write(thread, vaddr);
         if let Some(acc) = result {
-            if let Err(e) = report_race(vaddr, &Access::new_write(thread), &acc) {
+            let race = Race::new(&Access::new_write(thread), &acc);
+            if let Err(e) = report_race_to_log(vaddr, race) {
                 eprintln!("failed to report race: {e}");
             }
         }
@@ -398,7 +453,8 @@ pub extern "C" fn PyTSAN_HandleRead(obj: *const ffi::PyObject) -> c_int {
         let vaddr = obj as Addr;
         let result = DETECTOR.handle_read(thread, vaddr);
         if let Some(write) = result {
-            if let Err(e) = report_race(vaddr, &Access::new_read(thread), &write) {
+            let race = Race::new(&Access::new_read(thread), &write);
+            if let Err(e) = report_race_to_log(vaddr, race) {
                 eprintln!("failed to report race: {e}");
             }
         }
@@ -610,5 +666,57 @@ mod tests {
         for (i, read) in var.iter_reads().enumerate() {
             assert_eq!(accs[i], read);
         }
+    }
+
+    #[test]
+    fn test_report_unique_races() {
+        let race0 = Race {
+            cur_stack: vec![
+                CallStackEntry {
+                    filename: "test.py".to_string(),
+                    codename: "foo".to_string(),
+                    lineno: 1,
+                },
+                CallStackEntry {
+                    filename: "test.py".to_string(),
+                    codename: "bar".to_string(),
+                    lineno: 10,
+                },
+            ],
+            cur_access: AccessKind::Read,
+            prev_access: AccessKind::Write,
+        };
+        let race1 = Race {
+            cur_stack: vec![
+                CallStackEntry {
+                    filename: "test.py".to_string(),
+                    codename: "foo".to_string(),
+                    lineno: 1,
+                },
+                CallStackEntry {
+                    filename: "test.py".to_string(),
+                    codename: "baz".to_string(),
+                    lineno: 5,
+                },
+            ],
+            cur_access: AccessKind::Read,
+            prev_access: AccessKind::Write,
+        };
+        let mut buffer: Vec<u8> = Vec::new();
+        let _ = report_race(0, race0.clone(), &mut buffer);
+        let _ = report_race(0, race0.clone(), &mut buffer);
+        let _ = report_race(0, race1.clone(), &mut buffer);
+        let _ = report_race(0, race1.clone(), &mut buffer);
+        let expected = "write-read race on 0 detected:
+Current Python stack:
+file 'test.py', line 1, code foo
+file 'test.py', line 10, code bar
+write-read race on 0 detected:
+Current Python stack:
+file 'test.py', line 1, code foo
+file 'test.py', line 5, code baz
+"
+        .to_string();
+        assert_eq!(String::from_utf8(buffer).unwrap(), expected);
     }
 }
