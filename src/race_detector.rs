@@ -10,14 +10,25 @@ use std::io;
 use std::option::Option;
 use std::sync::{LazyLock, Mutex, OnceLock};
 
+use crate::reftracer::{register_reftracer_callback, RefTracerEvent};
 use crate::thread::{Thread, get_or_create_thread};
 use crate::vector_clock::{Epoch, ThreadID, VectorClock};
 
-static DETECTOR: LazyLock<RaceDetector> = LazyLock::new(|| RaceDetector::new());
+static DETECTOR: LazyLock<RaceDetector> = LazyLock::new(|| {
+    let detector = RaceDetector::new();
+    register_reftracer_callback(on_reftracer_event);
+    detector
+});
 
 static RACE_LOG: OnceLock<Mutex<Box<dyn io::Write + Send>>> = OnceLock::new();
 
 type Addr = usize;
+
+fn on_reftracer_event(addr: Addr, event: RefTracerEvent) {
+    if event == RefTracerEvent::Destroy {
+        DETECTOR.remove_object(addr);
+    }
+}
 
 // State for locks that are being tracked
 #[derive(Debug)]
@@ -271,6 +282,19 @@ impl RaceDetector {
     // Handle an unlock of laddr by thread
     pub fn handle_unlock(&self, thread: &mut Thread, laddr: Addr) {
         self.map_lock(laddr, |lock| lock.release(thread));
+    }
+
+    // Remove tracking (if any) from addr, called when Python objects are
+    // destroyed.
+    pub fn remove_object(&self, addr: Addr) {
+        {
+            let mut var_map = self.vars.lock().unwrap();
+            var_map.remove(&addr);
+        }
+        {
+            let mut lock_map = self.locks.lock().unwrap();
+            lock_map.remove(&addr);
+        }
     }
 }
 
