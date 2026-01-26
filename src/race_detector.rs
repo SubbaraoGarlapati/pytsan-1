@@ -287,6 +287,8 @@ impl RaceDetector {
     // Remove tracking (if any) from addr, called when Python objects are
     // destroyed.
     pub fn remove_object(&self, addr: Addr) {
+        // The object might exist in either map, but it's never in both so
+        // we don't need to keep them in sync.
         {
             let mut var_map = self.vars.lock().unwrap();
             var_map.remove(&addr);
