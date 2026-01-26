@@ -3,7 +3,7 @@
 
 use pyo3::ffi::PyObject;
 use std::ffi::{c_int, c_void};
-use std::sync::{Mutex, Once};
+use std::sync::OnceLock;
 
 // Enum version of the int used for the event in the PyRefTracer API.
 #[repr(C)]
@@ -15,9 +15,7 @@ pub enum RefTracerEvent {
 
 pub type RefTracerCallback = fn(usize, RefTracerEvent);
 
-static CALLBACKS: Mutex<Vec<RefTracerCallback>> = Mutex::new(Vec::new());
-
-static INIT: Once = Once::new();
+static CALLBACK: OnceLock<RefTracerCallback> = OnceLock::new();
 
 type PyRefTracer = Option<extern "C" fn(*mut PyObject, RefTracerEvent, *mut c_void) -> c_int>;
 
@@ -25,23 +23,15 @@ unsafe extern "C" {
     fn PyRefTracer_SetTracer(tracer: PyRefTracer, data: *mut c_void) -> c_int;
 }
 
-// Register a callback for PyRefTracer events.
+// Register a callback for PyRefTracer events and initialize the hook.
 //
-// The first registration initializes the PyRefTracer hook. The callbacks
-// are not allowed to create or destroy Python objects, or otherwise cause a
-// re-entrant call.
-//
-// TODO: figure out if we need unregistration, and whether having multiple
-// callbacks is ever necessary.
+// Must be called exactly once. The callback is not allowed to create or
+// destroy Python objects, or otherwise cause a re-entrant call.
 pub fn register_reftracer_callback(callback: RefTracerCallback) {
-    {
-        let mut callbacks = CALLBACKS.lock().unwrap();
-        callbacks.push(callback);
-    }
-
-    INIT.call_once(|| unsafe {
+    CALLBACK.set(callback).unwrap();
+    unsafe {
         PyRefTracer_SetTracer(Some(pytsan_reftracer), std::ptr::null_mut());
-    });
+    }
 }
 
 extern "C" fn pytsan_reftracer(
@@ -49,9 +39,7 @@ extern "C" fn pytsan_reftracer(
     event: RefTracerEvent,
     _data: *mut c_void,
 ) -> c_int {
-    let addr = obj as usize;
-    for callback in CALLBACKS.lock().unwrap().iter() {
-        callback(addr, event);
-    }
+    let callback = CALLBACK.get().unwrap();
+    callback(obj as usize, event);
     0
 }
