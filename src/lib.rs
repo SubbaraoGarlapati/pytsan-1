@@ -4,6 +4,7 @@ use std::ffi::c_int;
 use std::sync::OnceLock;
 
 pub mod race_detector;
+pub mod reftracer;
 pub mod thread;
 pub mod vector_clock;
 
