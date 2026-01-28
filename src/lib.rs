@@ -44,7 +44,7 @@ fn enable(py: Python) -> PyResult<()> {
     initialize(py)
 }
 
-#[pymodule]
+#[pymodule(gil_used = false)]
 #[pyo3(name = "_pytsan")]
 fn pytsan(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(enable, m)?)
