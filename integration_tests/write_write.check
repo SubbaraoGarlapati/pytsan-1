@@ -1,3 +1,5 @@
 ; CHECK: write-write race on 0x
-; CHECK-NEXT: Current Python stack:
-; CHECK-NEXT:   File '{{[^']+}}', line 8, in writer
+; CHECK: Current write:
+; CHECK-NEXT: file '{{[^']+}}', line 8, code writer
+; CHECK: Previous write:
+; CHECK-NEXT: file '{{[^']+}}', line 8, code writer

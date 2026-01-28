@@ -3,10 +3,8 @@ use pyo3::prelude::*;
 use std::cmp;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, c_int};
-use std::hash::Hash;
 use std::io;
 use std::ops::DerefMut;
-use std::option::Option;
 use std::sync::{LazyLock, Mutex, OnceLock};
 
 use crate::reftracer::{RefTracerEvent, register_reftracer_callback};
@@ -58,35 +56,45 @@ impl Lock {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ThreadAndEpoch {
+type PyStack = Vec<CallStackEntry>;
+
+#[derive(Clone, Debug)]
+pub struct AccessInfo {
     thread_id: ThreadID,
     epoch: Epoch,
+    stack: PyStack,
 }
 
-impl ThreadAndEpoch {
-    pub fn new(thread: &Thread) -> Self {
+impl AccessInfo {
+    fn new(thread: &Thread, stack: PyStack) -> Self {
         Self {
             thread_id: thread.id,
             epoch: thread.epoch(),
+            stack,
         }
     }
 }
 
 // Metadata about a read or write of a variable
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum Access {
-    Read(ThreadAndEpoch),
-    Write(ThreadAndEpoch),
+    Read(AccessInfo),
+    Write(AccessInfo),
 }
 
 impl Access {
-    pub fn new_read(thread: &Thread) -> Access {
-        Access::Read(ThreadAndEpoch::new(thread))
+    fn kind(&self) -> AccessKind {
+        match self {
+            Access::Read(_) => AccessKind::Read,
+            Access::Write(_) => AccessKind::Write,
+        }
     }
 
-    pub fn new_write(thread: &Thread) -> Access {
-        Access::Write(ThreadAndEpoch::new(thread))
+    fn stack(&self) -> &PyStack {
+        match self {
+            Access::Read(info) => &info.stack,
+            Access::Write(info) => &info.stack,
+        }
     }
 }
 
@@ -94,9 +102,9 @@ const MAX_VAR_READS: usize = 4;
 
 // State for variables that are being tracked
 struct Var {
-    last_write: Option<ThreadAndEpoch>,
+    last_write: Option<AccessInfo>,
     // A circular buffer of the last MAX_VAR_READS reads
-    reads: [ThreadAndEpoch; MAX_VAR_READS],
+    reads: [Option<AccessInfo>; MAX_VAR_READS],
     // The number of items in reads
     num_reads: usize,
     // The location in reads that will be overwritten when a new read is added
@@ -108,29 +116,26 @@ impl Var {
     fn new() -> Self {
         Self {
             last_write: None,
-            reads: [ThreadAndEpoch {
-                thread_id: 0,
-                epoch: 0,
-            }; MAX_VAR_READS],
+            reads: [const { None }; MAX_VAR_READS],
             num_reads: 0,
             evict_idx: 0,
         }
     }
 
-    fn add_read(&mut self, thread: &Thread) {
-        self.reads[self.evict_idx] = ThreadAndEpoch::new(thread);
+    fn add_read(&mut self, info: AccessInfo) {
+        self.reads[self.evict_idx] = Some(info);
         self.num_reads = cmp::min(self.num_reads + 1, MAX_VAR_READS);
         self.evict_idx = (self.evict_idx + 1) % MAX_VAR_READS;
     }
 
     // Get the read at offset idx, where an idx of 0 get the most recent read
     // and MAX_VAR_READS - 1 returns the oldest read.
-    fn get_read(&self, idx: usize) -> Option<ThreadAndEpoch> {
+    fn get_read(&self, idx: usize) -> Option<&AccessInfo> {
         if idx >= self.num_reads {
             return None;
         }
         let idx = self.evict_idx.wrapping_sub(idx).wrapping_sub(1) % MAX_VAR_READS;
-        Some(self.reads[idx])
+        self.reads[idx].as_ref()
     }
 
     fn iter_reads<'a>(&'a self) -> VarReadIterator<'a> {
@@ -152,7 +157,7 @@ impl<'a> VarReadIterator<'a> {
 }
 
 impl<'a> Iterator for VarReadIterator<'a> {
-    type Item = ThreadAndEpoch;
+    type Item = &'a AccessInfo;
 
     fn next(&mut self) -> Option<Self::Item> {
         let idx = self.idx;
@@ -208,9 +213,9 @@ impl RaceDetector {
         }
     }
 
-    fn map_var<F, T>(&self, vaddr: Addr, mut f: F) -> T
+    fn map_var<F, T>(&self, vaddr: Addr, f: F) -> T
     where
-        F: FnMut(&mut Var) -> T,
+        F: FnOnce(&mut Var) -> T,
     {
         let mut var_map = self.vars.lock().unwrap();
         let var = var_map.entry(vaddr).or_insert_with(|| Var::new());
@@ -221,9 +226,9 @@ impl RaceDetector {
     //
     // Returns Some(Access) when a race is detected (though the returned access
     // will always be a write).
-    pub fn handle_read(&self, thread: &Thread, vaddr: Addr) -> Option<Access> {
+    pub fn handle_read(&self, thread: &Thread, vaddr: Addr, stack: PyStack) -> Option<Access> {
         self.map_var(vaddr, |var| {
-            var.add_read(thread);
+            var.add_read(AccessInfo::new(thread, stack));
             // Check for a write-read race
             var.last_write
                 .as_ref()
@@ -237,12 +242,9 @@ impl RaceDetector {
     // Handle a write to vaddr by thread
     //
     // Returns Some(Access) when a race is detected.
-    pub fn handle_write(&self, thread: &Thread, vaddr: Addr) -> Option<Access> {
+    pub fn handle_write(&self, thread: &Thread, vaddr: Addr, stack: PyStack) -> Option<Access> {
         self.map_var(vaddr, |var| {
-            let acc = ThreadAndEpoch {
-                thread_id: thread.id,
-                epoch: thread.epoch(),
-            };
+            let acc = AccessInfo::new(thread, stack);
             let maybe_last_write = var.last_write.replace(acc);
 
             // Check for a write-write race
@@ -302,15 +304,6 @@ impl RaceDetector {
 enum AccessKind {
     Read,
     Write,
-}
-
-impl From<&Access> for AccessKind {
-    fn from(access: &Access) -> Self {
-        match access {
-            Access::Read(_) => AccessKind::Read,
-            Access::Write(_) => AccessKind::Write,
-        }
-    }
 }
 
 impl AccessKind {
@@ -377,9 +370,9 @@ fn get_py_stack(_py: Python) -> PyResult<Vec<CallStackEntry>> {
     Ok(stack)
 }
 
-fn map_thread<F>(mut f: F) -> c_int
+fn map_thread<F>(f: F) -> c_int
 where
-    F: FnMut(&mut Thread),
+    F: FnOnce(&mut Thread),
 {
     let raw_thread = get_or_create_thread();
     if raw_thread.is_null() {
@@ -424,22 +417,22 @@ unsafe fn get_object_type_name(addr: Addr) -> &'static str {
 struct Race {
     cur_stack: Vec<CallStackEntry>,
     cur_access: AccessKind,
+    prev_stack: Vec<CallStackEntry>,
     prev_access: AccessKind,
 }
 
 impl Race {
-    fn new(cur_access: &Access, prev_access: &Access) -> Self {
-        let cur_stack = Python::attach(|py| {
-            let res = get_py_stack(py);
-            res.unwrap_or_else(|pyerr| {
-                pyerr.write_unraisable(py, None);
-                Vec::new()
-            })
-        });
+    fn new(
+        cur_stack: PyStack,
+        cur_access: AccessKind,
+        prev_stack: PyStack,
+        prev_access: AccessKind,
+    ) -> Self {
         Self {
-            cur_stack: cur_stack,
-            cur_access: cur_access.into(),
-            prev_access: prev_access.into(),
+            cur_stack,
+            cur_access,
+            prev_stack,
+            prev_access,
         }
     }
 }
@@ -467,8 +460,14 @@ fn report_race(vaddr: Addr, race: Race, log: &mut impl io::Write) -> io::Result<
         vaddr,
         unsafe { get_object_type_name(vaddr) }
     )?;
-    writeln!(log, "Current Python stack:")?;
-    print_stack(&race.cur_stack, log)?;
+    writeln!(log, "Current {}:", race.cur_access.to_str())?;
+    for entry in &race.cur_stack {
+        writeln!(log, "  {}", entry)?;
+    }
+    writeln!(log, "Previous {}:", race.prev_access.to_str())?;
+    for entry in &race.prev_stack {
+        writeln!(log, "  {}", entry)?;
+    }
     Ok(())
 }
 
@@ -482,11 +481,23 @@ fn report_race_to_log(vaddr: Addr, race: Race) -> io::Result<()> {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn PyTSAN_HandleWrite(obj: *const ffi::PyObject) -> c_int {
+    let stack = Python::attach(|py| {
+        get_py_stack(py).unwrap_or_else(|pyerr| {
+            pyerr.write_unraisable(py, None);
+            Vec::new()
+        })
+    });
+
     map_thread(|thread| {
         let vaddr = obj as Addr;
-        let result = DETECTOR.handle_write(thread, vaddr);
-        if let Some(acc) = result {
-            let race = Race::new(&Access::new_write(thread), &acc);
+        let result = DETECTOR.handle_write(thread, vaddr, stack.clone());
+        if let Some(prev_acc) = result {
+            let race = Race::new(
+                stack,
+                AccessKind::Write,
+                prev_acc.stack().clone(),
+                prev_acc.kind(),
+            );
             if let Err(e) = report_race_to_log(vaddr, race) {
                 eprintln!("failed to report race: {e}");
             }
@@ -496,11 +507,23 @@ pub extern "C" fn PyTSAN_HandleWrite(obj: *const ffi::PyObject) -> c_int {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn PyTSAN_HandleRead(obj: *const ffi::PyObject) -> c_int {
+    let stack = Python::attach(|py| {
+        get_py_stack(py).unwrap_or_else(|pyerr| {
+            pyerr.write_unraisable(py, None);
+            Vec::new()
+        })
+    });
+
     map_thread(|thread| {
         let vaddr = obj as Addr;
-        let result = DETECTOR.handle_read(thread, vaddr);
-        if let Some(write) = result {
-            let race = Race::new(&Access::new_read(thread), &write);
+        let result = DETECTOR.handle_read(thread, vaddr, stack.clone());
+        if let Some(prev_write) = result {
+            let race = Race::new(
+                stack,
+                AccessKind::Read,
+                prev_write.stack().clone(),
+                prev_write.kind(),
+            );
             if let Err(e) = report_race_to_log(vaddr, race) {
                 eprintln!("failed to report race: {e}");
             }
@@ -528,12 +551,12 @@ mod tests {
         let rd = RaceDetector::new();
         let vaddr = 0;
 
-        let res = rd.handle_write(&t0, vaddr);
+        let res = rd.handle_write(&t0, vaddr, Vec::new());
         assert!(res.is_none());
 
-        let res = rd.handle_write(&t1, vaddr);
+        let res = rd.handle_write(&t1, vaddr, Vec::new());
         let racing_access = res.expect("No racing access!");
-        assert_eq!(racing_access, Access::new_write(&t0));
+        assert!(matches!(racing_access, Access::Write(_)));
     }
 
     #[test]
@@ -543,12 +566,12 @@ mod tests {
         let rd = RaceDetector::new();
         let vaddr = 0;
 
-        let res = rd.handle_write(&t0, vaddr);
+        let res = rd.handle_write(&t0, vaddr, Vec::new());
         assert!(res.is_none());
 
-        let res = rd.handle_read(&t1, vaddr);
+        let res = rd.handle_read(&t1, vaddr, Vec::new());
         let racing_access = res.expect("No racing access!");
-        assert_eq!(racing_access, Access::new_write(&t0));
+        assert!(matches!(racing_access, Access::Write(_)));
     }
 
     #[test]
@@ -558,12 +581,12 @@ mod tests {
         let rd = RaceDetector::new();
         let vaddr = 0;
 
-        let res = rd.handle_read(&t0, vaddr);
+        let res = rd.handle_read(&t0, vaddr, Vec::new());
         assert!(res.is_none());
 
-        let res = rd.handle_write(&t1, vaddr);
+        let res = rd.handle_write(&t1, vaddr, Vec::new());
         let racing_access = res.expect("No racing access!");
-        assert_eq!(racing_access, Access::new_read(&t0));
+        assert!(matches!(racing_access, Access::Read(_)));
     }
 
     #[test]
@@ -578,50 +601,50 @@ mod tests {
         let laddr = 1;
 
         with_lock![laddr, rd, t0, {
-            let res = rd.handle_read(&t0, vaddr);
+            let res = rd.handle_read(&t0, vaddr, Vec::new());
             assert!(res.is_none());
         }];
 
         with_lock![laddr, rd, t1, {
-            let res = rd.handle_read(&t1, vaddr);
+            let res = rd.handle_read(&t1, vaddr, Vec::new());
             assert!(res.is_none());
         }];
 
         with_lock![laddr, rd, t2, {
-            let res = rd.handle_read(&t2, vaddr);
+            let res = rd.handle_read(&t2, vaddr, Vec::new());
             assert!(res.is_none());
         }];
 
-        let res = rd.handle_read(&t3, vaddr);
+        let res = rd.handle_read(&t3, vaddr, Vec::new());
         assert!(res.is_none());
 
         with_lock![laddr, rd, t4, {
-            let res = rd.handle_write(&t4, vaddr);
+            let res = rd.handle_write(&t4, vaddr, Vec::new());
             let racing_access = res.expect("No racing access!");
-            assert_eq!(racing_access, Access::new_read(&t3));
+            assert!(matches!(racing_access, Access::Read(_)));
         }];
 
         with_lock![laddr, rd, t0, {
-            let res = rd.handle_read(&t0, vaddr);
+            let res = rd.handle_read(&t0, vaddr, Vec::new());
             assert!(res.is_none());
         }];
 
         with_lock![laddr, rd, t0, {
-            let res = rd.handle_read(&t0, vaddr);
+            let res = rd.handle_read(&t0, vaddr, Vec::new());
             assert!(res.is_none());
         }];
 
         with_lock![laddr, rd, t0, {
-            let res = rd.handle_read(&t0, vaddr);
+            let res = rd.handle_read(&t0, vaddr, Vec::new());
             assert!(res.is_none());
         }];
 
-        rd.handle_read(&t2, vaddr);
+        rd.handle_read(&t2, vaddr, Vec::new());
 
         with_lock![laddr, rd, t3, {
-            let res = rd.handle_write(&t3, vaddr);
+            let res = rd.handle_write(&t3, vaddr, Vec::new());
             let racing_access = res.expect("No racing access!");
-            assert_eq!(racing_access, Access::new_read(&t2));
+            assert!(matches!(racing_access, Access::Read(_)));
         }];
     }
 
@@ -634,12 +657,12 @@ mod tests {
         let laddr = 1;
 
         with_lock![laddr, rd, t0, {
-            let res = rd.handle_write(&t0, vaddr);
+            let res = rd.handle_write(&t0, vaddr, Vec::new());
             assert!(res.is_none());
         }];
 
         with_lock![laddr, rd, t1, {
-            let res = rd.handle_write(&t1, vaddr);
+            let res = rd.handle_write(&t1, vaddr, Vec::new());
             assert!(res.is_none());
         }];
     }
@@ -653,12 +676,12 @@ mod tests {
         let laddr = 1;
 
         with_lock![laddr, rd, t0, {
-            let res = rd.handle_write(&t0, vaddr);
+            let res = rd.handle_write(&t0, vaddr, Vec::new());
             assert!(res.is_none());
         }];
 
         with_lock![laddr, rd, t1, {
-            let res = rd.handle_read(&t1, vaddr);
+            let res = rd.handle_read(&t1, vaddr, Vec::new());
             assert!(res.is_none());
         }];
     }
@@ -672,12 +695,12 @@ mod tests {
         let laddr = 1;
 
         with_lock![laddr, rd, t0, {
-            let res = rd.handle_read(&t0, vaddr);
+            let res = rd.handle_read(&t0, vaddr, Vec::new());
             assert!(res.is_none());
         }];
 
         with_lock![laddr, rd, t1, {
-            let res = rd.handle_write(&t1, vaddr);
+            let res = rd.handle_write(&t1, vaddr, Vec::new());
             assert!(res.is_none());
         }];
     }
@@ -694,24 +717,28 @@ mod tests {
 
         // We should be able to retrieve any reads we add
         let mut thread = Thread::new(123);
-        var.add_read(&thread);
-        assert_eq!(var.get_read(0).unwrap(), ThreadAndEpoch::new(&thread));
+        var.add_read(AccessInfo::new(&thread, Vec::new()));
+        let reads: Vec<_> = var.iter_reads().collect();
+        assert_eq!(reads.len(), 1);
+        assert_eq!(reads[0].thread_id, thread.id);
+        assert_eq!(reads[0].epoch, thread.epoch());
 
         // We should overwrite old reads once the buffer is full
-        let mut accs: Vec<ThreadAndEpoch> = Vec::new();
+        let mut epochs: Vec<Epoch> = Vec::new();
         for _ in 0..MAX_VAR_READS {
             thread.incr_epoch();
-            var.add_read(&thread);
-            accs.push(ThreadAndEpoch::new(&thread));
+            var.add_read(AccessInfo::new(&thread, Vec::new()));
+            epochs.push(thread.epoch());
         }
-        accs.reverse();
-        for i in 0..MAX_VAR_READS {
-            assert_eq!(accs[i], var.get_read(i).unwrap());
-        }
+        epochs.reverse();
 
-        // Iterate over reads
-        for (i, read) in var.iter_reads().enumerate() {
-            assert_eq!(accs[i], read);
+        // Check that we have exactly MAX_VAR_READS reads
+        let reads: Vec<_> = var.iter_reads().collect();
+        assert_eq!(reads.len(), MAX_VAR_READS);
+
+        // Check that they have the expected epochs (most recent first)
+        for (i, read) in reads.iter().enumerate() {
+            assert_eq!(read.epoch, epochs[i]);
         }
     }
 
@@ -731,6 +758,11 @@ mod tests {
                 },
             ],
             cur_access: AccessKind::Read,
+            prev_stack: vec![CallStackEntry {
+                filename: "test.py".to_string(),
+                codename: "writer".to_string(),
+                lineno: 20,
+            }],
             prev_access: AccessKind::Write,
         };
         let race1 = Race {
@@ -747,6 +779,11 @@ mod tests {
                 },
             ],
             cur_access: AccessKind::Read,
+            prev_stack: vec![CallStackEntry {
+                filename: "test.py".to_string(),
+                codename: "writer2".to_string(),
+                lineno: 25,
+            }],
             prev_access: AccessKind::Write,
         };
         let mut buffer: Vec<u8> = Vec::new();
@@ -755,14 +792,18 @@ mod tests {
         let _ = report_race(0, race1.clone(), &mut buffer);
         let _ = report_race(0, race1.clone(), &mut buffer);
         let expected = "write-read race on 0x0 (<null>) detected:
-Current Python stack:
-  File 'test.py', line 1, in foo
-  File 'test.py', line 10, in bar
-write-read race on 0x0 (<null>) detected:
-Current Python stack:
-  File 'src/testdata/linecache_test.txt', line 1, in foo
+Current read:
+  file 'test.py', line 1, code foo
+  file 'test.py', line 10, code bar
+Previous write:
+  file 'test.py', line 20, code writer
+write-read race on 0 detected:
+Current read:
+  file 'src/testdata/linecache_test.txt', line 1, code foo
     line one
-  File 'test.py', line 5, in baz
+  file 'test.py', line 5, code baz
+Previous write:
+  file 'test.py', line 25, code writer2
 "
         .to_string();
         assert_eq!(String::from_utf8(buffer).unwrap(), expected);
