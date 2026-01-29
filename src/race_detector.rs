@@ -1,10 +1,8 @@
 use pyo3::ffi;
 use pyo3::prelude::*;
-use pyo3::types::PyString;
 use std::cmp;
 use std::collections::{HashMap, HashSet};
-use std::ffi::CStr;
-use std::ffi::c_int;
+use std::ffi::{CStr, c_int};
 use std::fmt;
 use std::hash::Hash;
 use std::io;
@@ -340,44 +338,66 @@ impl fmt::Display for CallStackEntry {
     }
 }
 
-fn getattr_as_string(code: &Bound<'_, PyAny>, attr: &str) -> PyResult<String> {
-    Ok(code.getattr(attr)?.cast::<PyString>()?.to_str()?.to_owned())
+enum PyTsanFrame {}
+
+unsafe extern "C" {
+    fn PyTSAN_GetFirstFrame() -> *mut PyTsanFrame;
+    fn PyTSAN_GetNextFrame(frame: *mut PyTsanFrame) -> *mut PyTsanFrame;
+    fn PyTSAN_GetFrameInfo(
+        frame: *mut PyTsanFrame,
+        filename_out: *mut *mut ffi::PyObject,
+        codename_out: *mut *mut ffi::PyObject,
+        lineno_out: *mut c_int,
+    ) -> c_int;
 }
 
-fn get_cse(frame: &Bound<'_, PyAny>) -> PyResult<CallStackEntry> {
-    let lineno: i32 = frame.getattr("f_lineno")?.extract()?;
-    let code = frame.getattr("f_code")?;
-    let filename = getattr_as_string(&code, "co_filename")?;
-    let codename = getattr_as_string(&code, "co_name")?;
-    Ok(CallStackEntry {
-        filename,
-        codename,
-        lineno,
-    })
-}
-
-const NO_PYFRAME: &CStr = ffi::c_str!("Failed to get Python frame");
-
-fn get_topmost_frame<'py>(py: Python<'py>) -> Bound<'py, PyAny> {
+fn get_py_stack(_py: Python) -> PyResult<Vec<CallStackEntry>> {
     unsafe {
-        let frame_obj = ffi::PyEval_GetFrame() as *mut ffi::PyObject;
-        if frame_obj.is_null() {
-            ffi::Py_FatalError(NO_PYFRAME.as_ptr() as *const i8);
-        }
-        // PyEval_GetFrame returns a borrowed reference
-        Bound::from_borrowed_ptr(py, frame_obj)
-    }
-}
+        let mut stack: Vec<CallStackEntry> = Vec::new();
+        let mut frame = PyTSAN_GetFirstFrame();
 
-fn get_py_stack<'py>(py: Python<'py>) -> PyResult<Vec<CallStackEntry>> {
-    let mut stack: Vec<CallStackEntry> = Vec::new();
-    let mut frame = get_topmost_frame(py);
-    while !frame.is_none() {
-        let entry = get_cse(&frame)?;
-        stack.push(entry);
-        frame = frame.getattr("f_back")?;
+        while !frame.is_null() {
+            let mut filename_obj: *mut ffi::PyObject = std::ptr::null_mut();
+            let mut codename_obj: *mut ffi::PyObject = std::ptr::null_mut();
+            let mut lineno: c_int = 0;
+
+            if PyTSAN_GetFrameInfo(frame, &mut filename_obj, &mut codename_obj, &mut lineno) != 0 {
+                // Extract filename string
+                let filename = if !filename_obj.is_null() {
+                    let ptr = ffi::PyUnicode_AsUTF8(filename_obj);
+                    if !ptr.is_null() {
+                        CStr::from_ptr(ptr).to_string_lossy().into_owned()
+                    } else {
+                        ffi::PyErr_Clear();
+                        "<unknown>".to_string()
+                    }
+                } else {
+                    "<unknown>".to_string()
+                };
+
+                // Extract codename string
+                let codename = if !codename_obj.is_null() {
+                    let ptr = ffi::PyUnicode_AsUTF8(codename_obj);
+                    if !ptr.is_null() {
+                        CStr::from_ptr(ptr).to_string_lossy().into_owned()
+                    } else {
+                        ffi::PyErr_Clear();
+                        "<unknown>".to_string()
+                    }
+                } else {
+                    "<unknown>".to_string()
+                };
+
+                stack.push(CallStackEntry {
+                    filename,
+                    codename,
+                    lineno,
+                });
+            }
+            frame = PyTSAN_GetNextFrame(frame);
+        }
+        Ok(stack)
     }
-    Ok(stack)
 }
 
 fn map_thread<F>(mut f: F) -> c_int

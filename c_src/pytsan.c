@@ -1,6 +1,11 @@
 #include "pytsan.h"
 
 #include "Python.h"
+#include "internal/pycore_code.h"
+#include "internal/pycore_frame.h"
+#if PY_VERSION_HEX >= 0x030E0000
+#include "internal/pycore_interpframe.h"
+#endif
 
 static Py_tss_t PyTSAN_tss_key = Py_tss_NEEDS_INIT;
 
@@ -18,4 +23,43 @@ void* PyTSAN_GetThread() {
 
 void PyTSAN_SetThread(void* thread) {
     PyThread_tss_set(&PyTSAN_tss_key, thread);
+}
+
+struct _PyInterpreterFrame* PyTSAN_GetFirstFrame(void) {
+    PyThreadState *tstate = PyThreadState_Get();
+    if (tstate == NULL) {
+        return NULL;
+    }
+    return _PyThreadState_GetFrame(tstate);
+}
+
+struct _PyInterpreterFrame* PyTSAN_GetNextFrame(struct _PyInterpreterFrame *frame) {
+    if (frame == NULL) {
+        return NULL;
+    }
+    return _PyFrame_GetFirstComplete(frame->previous);
+}
+
+// Get frame info: returns 1 if valid, 0 if frame should be skipped.
+// Outputs filename, codename (borrowed refs), and (decoded) lineno.
+int PyTSAN_GetFrameInfo(
+    struct _PyInterpreterFrame *frame,
+    PyObject **filename_out,
+    PyObject **codename_out,
+    int *lineno_out
+) {
+    if (frame == NULL) {
+        return 0;
+    }
+
+    PyCodeObject *code = _PyFrame_GetCode(frame);
+    if (code == NULL) {
+        return 0;
+    }
+
+    *filename_out = code->co_filename;
+    *codename_out = code->co_name;
+    int lasti = _PyInterpreterFrame_LASTI(frame) * sizeof(_Py_CODEUNIT);
+    *lineno_out = PyCode_Addr2Line(code, lasti);
+    return 1;
 }

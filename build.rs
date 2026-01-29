@@ -9,6 +9,8 @@ const PY314: PythonVersion = PythonVersion {
 };
 
 fn main() {
+    pyo3_build_config::use_pyo3_cfgs();
+
     let interp_config = pyo3_build_config::get();
     if (interp_config.version != PythonVersion::PY313) && (interp_config.version != PY314) {
         panic!("Only Python 3.13 and 3.14 are supported right now");
