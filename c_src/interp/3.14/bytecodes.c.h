@@ -148,25 +148,25 @@ dummy_func(
             PyObject *rhs_o = PyStackRef_AsPyObjectBorrow(rhs);
 
             assert(_PyEval_BinaryOps[oparg]);
+
+            if (oparg == NB_SUBSCR && PyTSAN_HandleRead(lhs_o) < 0) {
+                ERROR_NO_POP();
+            }
+
             PyObject *res_o = _PyEval_BinaryOps[oparg](lhs_o, rhs_o);
             if (res_o == NULL) {
                 ERROR_NO_POP();
             }
-            int err = 0;
-            if (oparg == NB_SUBSCR) {
-                err = PyTSAN_HandleRead(lhs_o);
-            }
             res = PyStackRef_FromPyObjectSteal(res_o);
             DECREF_INPUTS();
-            ERROR_IF(err);
         }
 
         override op(_STORE_SUBSCR, (v, container, sub --)) {
             /* container[sub] = v */
             PyObject *container_obj = PyStackRef_AsPyObjectBorrow(container);
-            int err = PyObject_SetItem(container_obj, PyStackRef_AsPyObjectBorrow(sub), PyStackRef_AsPyObjectBorrow(v));
+            int err = PyTSAN_HandleWrite(container_obj);
             if (!err) {
-                err = PyTSAN_HandleWrite(container_obj);
+                err = PyObject_SetItem(container_obj, PyStackRef_AsPyObjectBorrow(sub), PyStackRef_AsPyObjectBorrow(v));
             }
             DECREF_INPUTS();
             ERROR_IF(err);

@@ -58,17 +58,14 @@
                 PyObject *lhs_o = PyStackRef_AsPyObjectBorrow(lhs);
                 PyObject *rhs_o = PyStackRef_AsPyObjectBorrow(rhs);
                 assert(_PyEval_BinaryOps[oparg]);
+                if (oparg == NB_SUBSCR && PyTSAN_HandleRead(lhs_o) < 0) {
+                    JUMP_TO_LABEL(error);
+                }
                 _PyFrame_SetStackPointer(frame, stack_pointer);
                 PyObject *res_o = _PyEval_BinaryOps[oparg](lhs_o, rhs_o);
                 stack_pointer = _PyFrame_GetStackPointer(frame);
                 if (res_o == NULL) {
                     JUMP_TO_LABEL(error);
-                }
-                int err = 0;
-                if (oparg == NB_SUBSCR) {
-                    _PyFrame_SetStackPointer(frame, stack_pointer);
-                    err = PyTSAN_HandleRead(lhs_o);
-                    stack_pointer = _PyFrame_GetStackPointer(frame);
                 }
                 res = PyStackRef_FromPyObjectSteal(res_o);
                 _PyFrame_SetStackPointer(frame, stack_pointer);
@@ -83,9 +80,6 @@
                 stack_pointer = _PyFrame_GetStackPointer(frame);
                 stack_pointer += -1;
                 assert(WITHIN_STACK_BOUNDS());
-                if (err) {
-                    JUMP_TO_LABEL(pop_1_error);
-                }
             }
             DISPATCH();
         }
@@ -11507,11 +11501,11 @@
                 v = stack_pointer[-3];
                 PyObject *container_obj = PyStackRef_AsPyObjectBorrow(container);
                 _PyFrame_SetStackPointer(frame, stack_pointer);
-                int err = PyObject_SetItem(container_obj, PyStackRef_AsPyObjectBorrow(sub), PyStackRef_AsPyObjectBorrow(v));
+                int err = PyTSAN_HandleWrite(container_obj);
                 stack_pointer = _PyFrame_GetStackPointer(frame);
                 if (!err) {
                     _PyFrame_SetStackPointer(frame, stack_pointer);
-                    err = PyTSAN_HandleWrite(container_obj);
+                    err = PyObject_SetItem(container_obj, PyStackRef_AsPyObjectBorrow(sub), PyStackRef_AsPyObjectBorrow(v));
                     stack_pointer = _PyFrame_GetStackPointer(frame);
                 }
                 _PyFrame_SetStackPointer(frame, stack_pointer);
