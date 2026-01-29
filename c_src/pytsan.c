@@ -59,7 +59,7 @@ int PyTSAN_GetFrameInfo(
 
     *filename_out = code->co_filename;
     *codename_out = code->co_name;
-    int lasti = _PyInterpreterFrame_LASTI(frame) * sizeof(_Py_CODEUNIT);
+    int lasti = PyUnstable_InterpreterFrame_GetLasti(frame);
     *lineno_out = PyCode_Addr2Line(code, lasti);
     return 1;
 }
