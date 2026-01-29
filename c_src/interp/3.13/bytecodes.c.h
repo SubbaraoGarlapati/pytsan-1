@@ -243,21 +243,18 @@ dummy_func(
 
         override op(_STORE_SUBSCR, (v, container, sub --)) {
             /* container[sub] = v */
-            int err = PyObject_SetItem(container, sub, v);
+            int err = PyTSAN_HandleWrite(container);
             if (!err) {
-                err = PyTSAN_HandleWrite(container);
+                 err = PyObject_SetItem(container, sub, v);
             }
             DECREF_INPUTS();
             ERROR_IF(err, error);
         }
 
         override op(_BINARY_SUBSCR, (container, sub -- res)) {
-            res = PyObject_GetItem(container, sub);
-            if (res != NULL) {
-                if (PyTSAN_HandleRead(container) < 0) {
-                    Py_DECREF(res);
-                    ERROR_IF(true, error);
-                }
+            res = NULL;
+            if (PyTSAN_HandleRead(container) == 0) {
+                res = PyObject_GetItem(container, sub);
             }
             DECREF_INPUTS();
             ERROR_IF(res == NULL, error);
