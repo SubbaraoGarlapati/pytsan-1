@@ -3,6 +3,7 @@ use pyo3::prelude::*;
 use std::ffi::c_int;
 use std::sync::OnceLock;
 
+pub mod linecache;
 pub mod race_detector;
 pub mod reftracer;
 pub mod thread;

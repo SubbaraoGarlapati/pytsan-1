@@ -12,6 +12,7 @@ use std::ops::DerefMut;
 use std::option::Option;
 use std::sync::{LazyLock, Mutex, OnceLock};
 
+use crate::linecache::get_source_line;
 use crate::reftracer::{RefTracerEvent, register_reftracer_callback};
 use crate::thread::{Thread, get_or_create_thread};
 use crate::vector_clock::{Epoch, ThreadID, VectorClock};
@@ -334,7 +335,7 @@ impl fmt::Display for CallStackEntry {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(
             f,
-            "file '{}', line {}, code {}",
+            "File '{}', line {}, in {}",
             self.filename, self.lineno, self.codename
         )
     }
@@ -403,6 +404,25 @@ pub extern "C" fn PyTSAN_HandleUnlock(lock: *const ffi::PyObject) -> c_int {
     map_thread(|thread| DETECTOR.handle_unlock(thread, lock as Addr))
 }
 
+// Get the type name of a Python object from its address.
+unsafe fn get_object_type_name(addr: Addr) -> &'static str {
+    let obj = addr as *const ffi::PyObject;
+    if obj.is_null() {
+        return "<null>";
+    }
+    let ob_type = unsafe { (*obj).ob_type };
+    if ob_type.is_null() {
+        return "<unknown>";
+    }
+    let tp_name = unsafe { (*ob_type).tp_name };
+    if tp_name.is_null() {
+        return "<unknown>";
+    }
+    unsafe { CStr::from_ptr(tp_name) }
+        .to_str()
+        .unwrap_or("<unknown>")
+}
+
 // Key used to identify unique races for deduplication.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct Race {
@@ -439,14 +459,20 @@ fn report_race(vaddr: Addr, race: Race, log: &mut impl io::Write) -> io::Result<
     }
     writeln!(
         log,
-        "{}-{} race on {} detected:",
+        "{}-{} race on {:#x} ({}) detected:",
         race.prev_access.to_str(),
         race.cur_access.to_str(),
-        vaddr
+        vaddr,
+        unsafe { get_object_type_name(vaddr) }
     )?;
     writeln!(log, "Current Python stack:")?;
+    // Print the stack similar to how Python would print it, but without
+    // colour and line markers (for now).
     for entry in &race.cur_stack {
-        writeln!(log, "{}", entry)?;
+        writeln!(log, "  {}", entry)?;
+        if let Some(line) = get_source_line(&entry.filename, entry.lineno) {
+            writeln!(log, "    {}", line.trim())?;
+        }
     }
     Ok(())
 }
@@ -715,7 +741,7 @@ mod tests {
         let race1 = Race {
             cur_stack: vec![
                 CallStackEntry {
-                    filename: "test.py".to_string(),
+                    filename: "src/testdata/linecache_test.txt".to_string(),
                     codename: "foo".to_string(),
                     lineno: 1,
                 },
@@ -733,14 +759,15 @@ mod tests {
         let _ = report_race(0, race0.clone(), &mut buffer);
         let _ = report_race(0, race1.clone(), &mut buffer);
         let _ = report_race(0, race1.clone(), &mut buffer);
-        let expected = "write-read race on 0 detected:
+        let expected = "write-read race on 0x0 (<null>) detected:
 Current Python stack:
-file 'test.py', line 1, code foo
-file 'test.py', line 10, code bar
-write-read race on 0 detected:
+  File 'test.py', line 1, in foo
+  File 'test.py', line 10, in bar
+write-read race on 0x0 (<null>) detected:
 Current Python stack:
-file 'test.py', line 1, code foo
-file 'test.py', line 5, code baz
+  File 'src/testdata/linecache_test.txt', line 1, in foo
+    line one
+  File 'test.py', line 5, in baz
 "
         .to_string();
         assert_eq!(String::from_utf8(buffer).unwrap(), expected);
