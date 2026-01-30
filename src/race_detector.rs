@@ -360,7 +360,9 @@ unsafe fn pyobject_to_string(obj: *mut ffi::PyObject) -> String {
         unsafe { ffi::PyErr_Clear() };
         return "<unknown>".to_string();
     }
-    unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
+    unsafe { CStr::from_ptr(ptr) }
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn get_py_stack(_py: Python) -> PyResult<Vec<CallStackEntry>> {
