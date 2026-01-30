@@ -351,53 +351,44 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
-fn get_py_stack(_py: Python) -> PyResult<Vec<CallStackEntry>> {
-    unsafe {
-        let mut stack: Vec<CallStackEntry> = Vec::new();
-        let mut frame = PyTSAN_GetFirstFrame();
-
-        while !frame.is_null() {
-            let mut filename_obj: *mut ffi::PyObject = std::ptr::null_mut();
-            let mut codename_obj: *mut ffi::PyObject = std::ptr::null_mut();
-            let mut lineno: c_int = 0;
-
-            if PyTSAN_GetFrameInfo(frame, &mut filename_obj, &mut codename_obj, &mut lineno) != 0 {
-                // Extract filename string
-                let filename = if !filename_obj.is_null() {
-                    let ptr = ffi::PyUnicode_AsUTF8(filename_obj);
-                    if !ptr.is_null() {
-                        CStr::from_ptr(ptr).to_string_lossy().into_owned()
-                    } else {
-                        ffi::PyErr_Clear();
-                        "<unknown>".to_string()
-                    }
-                } else {
-                    "<unknown>".to_string()
-                };
-
-                // Extract codename string
-                let codename = if !codename_obj.is_null() {
-                    let ptr = ffi::PyUnicode_AsUTF8(codename_obj);
-                    if !ptr.is_null() {
-                        CStr::from_ptr(ptr).to_string_lossy().into_owned()
-                    } else {
-                        ffi::PyErr_Clear();
-                        "<unknown>".to_string()
-                    }
-                } else {
-                    "<unknown>".to_string()
-                };
-
-                stack.push(CallStackEntry {
-                    filename,
-                    codename,
-                    lineno,
-                });
-            }
-            frame = PyTSAN_GetNextFrame(frame);
-        }
-        Ok(stack)
+unsafe fn pyobject_to_string(obj: *mut ffi::PyObject) -> String {
+    if obj.is_null() {
+        return "<unknown>".to_string();
     }
+    let ptr = unsafe { ffi::PyUnicode_AsUTF8(obj) };
+    if ptr.is_null() {
+        unsafe { ffi::PyErr_Clear() };
+        return "<unknown>".to_string();
+    }
+    unsafe { CStr::from_ptr(ptr) }.to_string_lossy().into_owned()
+}
+
+fn get_py_stack(_py: Python) -> PyResult<Vec<CallStackEntry>> {
+    let mut stack: Vec<CallStackEntry> = Vec::new();
+    let mut frame = unsafe { PyTSAN_GetFirstFrame() };
+
+    while !frame.is_null() {
+        let mut filename_obj: *mut ffi::PyObject = std::ptr::null_mut();
+        let mut codename_obj: *mut ffi::PyObject = std::ptr::null_mut();
+        let mut lineno: c_int = 0;
+
+        let got_info = unsafe {
+            PyTSAN_GetFrameInfo(frame, &mut filename_obj, &mut codename_obj, &mut lineno)
+        };
+
+        if got_info != 0 {
+            let filename = unsafe { pyobject_to_string(filename_obj) };
+            let codename = unsafe { pyobject_to_string(codename_obj) };
+
+            stack.push(CallStackEntry {
+                filename,
+                codename,
+                lineno,
+            });
+        }
+        frame = unsafe { PyTSAN_GetNextFrame(frame) };
+    }
+    Ok(stack)
 }
 
 fn map_thread<F>(mut f: F) -> c_int
