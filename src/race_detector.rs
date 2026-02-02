@@ -342,32 +342,34 @@ unsafe fn pyobject_to_string(obj: *mut ffi::PyObject) -> String {
         .into_owned()
 }
 
-fn get_py_stack(_py: Python) -> PyResult<Vec<CallStackEntry>> {
-    let mut stack: Vec<CallStackEntry> = Vec::new();
-    let mut frame = unsafe { PyTSAN_GetFirstFrame() };
+fn get_py_stack() -> PyStack {
+    Python::attach(|_py| {
+        let mut stack: PyStack = Vec::new();
+        let mut frame = unsafe { PyTSAN_GetFirstFrame() };
 
-    while !frame.is_null() {
-        let mut filename_obj: *mut ffi::PyObject = std::ptr::null_mut();
-        let mut codename_obj: *mut ffi::PyObject = std::ptr::null_mut();
-        let mut lineno: c_int = 0;
+        while !frame.is_null() {
+            let mut filename_obj: *mut ffi::PyObject = std::ptr::null_mut();
+            let mut codename_obj: *mut ffi::PyObject = std::ptr::null_mut();
+            let mut lineno: c_int = 0;
 
-        let got_info = unsafe {
-            PyTSAN_GetFrameInfo(frame, &mut filename_obj, &mut codename_obj, &mut lineno)
-        };
+            let got_info = unsafe {
+                PyTSAN_GetFrameInfo(frame, &mut filename_obj, &mut codename_obj, &mut lineno)
+            };
 
-        if got_info != 0 {
-            let filename = unsafe { pyobject_to_string(filename_obj) };
-            let codename = unsafe { pyobject_to_string(codename_obj) };
+            if got_info != 0 {
+                let filename = unsafe { pyobject_to_string(filename_obj) };
+                let codename = unsafe { pyobject_to_string(codename_obj) };
 
-            stack.push(CallStackEntry {
-                filename,
-                codename,
-                lineno,
-            });
+                stack.push(CallStackEntry {
+                    filename,
+                    codename,
+                    lineno,
+                });
+            }
+            frame = unsafe { PyTSAN_GetNextFrame(frame) };
         }
-        frame = unsafe { PyTSAN_GetNextFrame(frame) };
-    }
-    Ok(stack)
+        stack
+    })
 }
 
 fn map_thread<F>(f: F) -> c_int
@@ -415,9 +417,9 @@ unsafe fn get_object_type_name(addr: Addr) -> &'static str {
 // Key used to identify unique races for deduplication.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct Race {
-    cur_stack: Vec<CallStackEntry>,
+    cur_stack: PyStack,
     cur_access: AccessKind,
-    prev_stack: Vec<CallStackEntry>,
+    prev_stack: PyStack,
     prev_access: AccessKind,
 }
 
@@ -481,12 +483,7 @@ fn report_race_to_log(vaddr: Addr, race: Race) -> io::Result<()> {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn PyTSAN_HandleWrite(obj: *const ffi::PyObject) -> c_int {
-    let stack = Python::attach(|py| {
-        get_py_stack(py).unwrap_or_else(|pyerr| {
-            pyerr.write_unraisable(py, None);
-            Vec::new()
-        })
-    });
+    let stack = get_py_stack();
 
     map_thread(|thread| {
         let vaddr = obj as Addr;
@@ -507,12 +504,7 @@ pub extern "C" fn PyTSAN_HandleWrite(obj: *const ffi::PyObject) -> c_int {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn PyTSAN_HandleRead(obj: *const ffi::PyObject) -> c_int {
-    let stack = Python::attach(|py| {
-        get_py_stack(py).unwrap_or_else(|pyerr| {
-            pyerr.write_unraisable(py, None);
-            Vec::new()
-        })
-    });
+    let stack = get_py_stack();
 
     map_thread(|thread| {
         let vaddr = obj as Addr;

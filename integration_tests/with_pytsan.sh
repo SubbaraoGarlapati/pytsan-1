@@ -21,7 +21,7 @@ trap cleanup EXIT
 python3 -m venv "${VENV_DIR}"
 source "${VENV_DIR}/bin/activate"
 pip install maturin patchelf filecheck
-maturin develop --release --manifest-path "${REPO_ROOT}/Cargo.toml"
+maturin develop --manifest-path "${REPO_ROOT}/Cargo.toml"
 PY_VERSION=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
 PY_VERSION_SUFFIX=$(python3 -c 'import sys; print("t" if " free-threading build " in sys.version else "")')
 cat <<EOF > ${VENV_DIR}/lib/python${PY_VERSION}${PY_VERSION_SUFFIX}/site-packages/sitecustomize.py
