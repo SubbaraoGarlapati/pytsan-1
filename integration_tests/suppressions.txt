@@ -1,2 +1,2 @@
 # Known races in the stdlib:
-race:threading.py:current_thread
+race_top:threading.py:current_thread
