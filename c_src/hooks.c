@@ -18,23 +18,19 @@ typedef struct {
 #define DEFINE_HOOK(name, hook_func)                                     \
 static PyCFunction name##_original;                                      \
 static PyObject* name(PyObject* self, PyObject* args) {                  \
-    PyObject* result = name##_original(self, args);                      \
-    if (result != NULL && hook_func(self)) {                             \
-        Py_DECREF(result);                                               \
+    if (hook_func(self)) {                                               \
         return NULL;                                                     \
     }                                                                    \
-    return result;                                                       \
+    return name##_original(self, args);                                  \
 }
 
 #define DEFINE_KW_HOOK(name, hook_func)                                  \
 static PyCFunctionWithKeywords name##_original;                          \
 static PyObject* name(PyObject* self, PyObject* args, PyObject* kwds) {  \
-    PyObject* result = name##_original(self, args, kwds);                \
-    if (result != NULL && hook_func(self)) {                             \
-        Py_DECREF(result);                                               \
+    if (hook_func(self)) {                                               \
         return NULL;                                                     \
     }                                                                    \
-    return result;                                                       \
+    return name##_original(self, args, kwds);                            \
 }
 
 #define HOOK(method_name, hook_func) {(method_name), _PyCFunction_CAST(hook_func), (PyCFunction*) &(hook_func##_original)}
