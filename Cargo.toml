@@ -8,6 +8,7 @@ name = "pytsan"
 crate-type = ["cdylib"]
 
 [dependencies]
+glob-match = "0.2.1"
 pyo3 = "0.27.2"
 
 [build-dependencies]

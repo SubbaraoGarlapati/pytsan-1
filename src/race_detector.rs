@@ -3,15 +3,15 @@ use pyo3::prelude::*;
 use std::cmp;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, c_int};
-use std::fmt;
 use std::hash::Hash;
 use std::io;
 use std::ops::DerefMut;
 use std::option::Option;
 use std::sync::{LazyLock, Mutex, OnceLock};
 
-use crate::linecache::get_source_line;
 use crate::reftracer::{RefTracerEvent, register_reftracer_callback};
+use crate::stack::{CallStackEntry, print_stack};
+use crate::suppressions::is_stack_suppressed;
 use crate::thread::{Thread, get_or_create_thread};
 use crate::vector_clock::{Epoch, ThreadID, VectorClock};
 
@@ -322,23 +322,6 @@ impl AccessKind {
     }
 }
 
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-struct CallStackEntry {
-    filename: String,
-    codename: String,
-    lineno: i32,
-}
-
-impl fmt::Display for CallStackEntry {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(
-            f,
-            "File '{}', line {}, in {}",
-            self.filename, self.lineno, self.codename
-        )
-    }
-}
-
 enum PyTsanFrame {}
 
 unsafe extern "C" {
@@ -470,6 +453,12 @@ fn report_race(vaddr: Addr, race: Race, log: &mut impl io::Write) -> io::Result<
         }
         reported.insert(race.clone());
     }
+
+    // Check if this race should be suppressed
+    if is_stack_suppressed(&race.cur_stack) {
+        return Ok(());
+    }
+
     writeln!(
         log,
         "{}-{} race on {:#x} ({}) detected:",
@@ -479,14 +468,7 @@ fn report_race(vaddr: Addr, race: Race, log: &mut impl io::Write) -> io::Result<
         unsafe { get_object_type_name(vaddr) }
     )?;
     writeln!(log, "Current Python stack:")?;
-    // Print the stack similar to how Python would print it, but without
-    // colour and line markers (for now).
-    for entry in &race.cur_stack {
-        writeln!(log, "  {}", entry)?;
-        if let Some(line) = get_source_line(&entry.filename, entry.lineno) {
-            writeln!(log, "    {}", line.trim())?;
-        }
-    }
+    print_stack(&race.cur_stack, log)?;
     Ok(())
 }
 

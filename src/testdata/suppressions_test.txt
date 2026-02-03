@@ -1,0 +1,3 @@
+# Test suppressions
+race_top:test.py:suppressed_func
+race_top:*/other.py:*
