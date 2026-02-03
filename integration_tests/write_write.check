@@ -1,5 +1,5 @@
 ; CHECK: write-write race on 0x
 ; CHECK: Current write:
-; CHECK-NEXT: file '{{[^']+}}', line 8, code writer
+; CHECK-NEXT:   File '{{[^']+}}', line 8, in writer
 ; CHECK: Previous write:
-; CHECK-NEXT: file '{{[^']+}}', line 8, code writer
+; CHECK-NEXT:   File '{{[^']+}}', line 8, in writer

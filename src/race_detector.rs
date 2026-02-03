@@ -463,13 +463,9 @@ fn report_race(vaddr: Addr, race: Race, log: &mut impl io::Write) -> io::Result<
         unsafe { get_object_type_name(vaddr) }
     )?;
     writeln!(log, "Current {}:", race.cur_access.to_str())?;
-    for entry in &race.cur_stack {
-        writeln!(log, "  {}", entry)?;
-    }
+    print_stack(&race.cur_stack, log)?;
     writeln!(log, "Previous {}:", race.prev_access.to_str())?;
-    for entry in &race.prev_stack {
-        writeln!(log, "  {}", entry)?;
-    }
+    print_stack(&race.prev_stack, log)?;
     Ok(())
 }
 
