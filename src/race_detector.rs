@@ -781,17 +781,17 @@ mod tests {
         let _ = report_race(0, race1.clone(), &mut buffer);
         let expected = "write-read race on 0x0 (<null>) detected:
 Current read:
-  file 'test.py', line 1, code foo
-  file 'test.py', line 10, code bar
+  File 'test.py', line 1, in foo
+  File 'test.py', line 10, in bar
 Previous write:
-  file 'test.py', line 20, code writer
-write-read race on 0 detected:
+  File 'test.py', line 20, in writer
+write-read race on 0x0 (<null>) detected:
 Current read:
-  file 'src/testdata/linecache_test.txt', line 1, code foo
+  File 'src/testdata/linecache_test.txt', line 1, in foo
     line one
-  file 'test.py', line 5, code baz
+  File 'test.py', line 5, in baz
 Previous write:
-  file 'test.py', line 25, code writer2
+  File 'test.py', line 25, in writer2
 "
         .to_string();
         assert_eq!(String::from_utf8(buffer).unwrap(), expected);
