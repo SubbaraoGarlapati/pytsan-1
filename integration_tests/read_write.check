@@ -1,3 +1,5 @@
 ; CHECK: {{read-write|write-read}} race on 0x
-; CHECK-NEXT: Current Python stack:
+; CHECK: Current {{read|write}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{\d+}}, in {{reader|writer}}
+; CHECK: Previous {{read|write}}:
 ; CHECK-NEXT:   File '{{[^']+}}', line {{\d+}}, in {{reader|writer}}
