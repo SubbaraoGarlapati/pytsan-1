@@ -387,11 +387,19 @@ where
 
 #[unsafe(no_mangle)]
 pub extern "C" fn PyTSAN_HandleLock(lock: *const ffi::PyObject) -> c_int {
+    // Skip during interpreter shutdown to avoid crashes.
+    if unsafe { ffi::Py_IsFinalizing() } != 0 {
+        return 0;
+    }
     map_thread(|thread| DETECTOR.handle_lock(thread, lock as Addr))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn PyTSAN_HandleUnlock(lock: *const ffi::PyObject) -> c_int {
+    // Skip during interpreter shutdown to avoid crashes.
+    if unsafe { ffi::Py_IsFinalizing() } != 0 {
+        return 0;
+    }
     map_thread(|thread| DETECTOR.handle_unlock(thread, lock as Addr))
 }
 
@@ -479,6 +487,10 @@ fn report_race_to_log(vaddr: Addr, race: Race) -> io::Result<()> {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn PyTSAN_HandleWrite(obj: *const ffi::PyObject) -> c_int {
+    // Skip during interpreter shutdown to avoid crashes.
+    if unsafe { ffi::Py_IsFinalizing() } != 0 {
+        return 0;
+    }
     let stack = get_py_stack();
 
     map_thread(|thread| {
@@ -500,6 +512,10 @@ pub extern "C" fn PyTSAN_HandleWrite(obj: *const ffi::PyObject) -> c_int {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn PyTSAN_HandleRead(obj: *const ffi::PyObject) -> c_int {
+    // Skip during interpreter shutdown to avoid crashes.
+    if unsafe { ffi::Py_IsFinalizing() } != 0 {
+        return 0;
+    }
     let stack = get_py_stack();
 
     map_thread(|thread| {
