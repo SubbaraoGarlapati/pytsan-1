@@ -36,7 +36,7 @@ PY_VERSION=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.versi
 PY_VERSION_SUFFIX=$(python3 -c 'import sys; print("t" if " free-threading build " in sys.version else "")')
 cat <<EOF > ${VENV_DIR}/lib/python${PY_VERSION}${PY_VERSION_SUFFIX}/site-packages/sitecustomize.py
 import pytsan
-pytsan.enable(suppressions="integration_tests/suppressions.txt")
+pytsan.enable(suppressions="${REPO_ROOT}/integration_tests/suppressions.txt")
 EOF
 
 log "Running tests"
