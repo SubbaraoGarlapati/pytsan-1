@@ -4,6 +4,7 @@
 
 #include "internal/pycore_code.h"
 #include "internal/pycore_frame.h"
+#include "internal/pycore_interp.h"
 
 // Until 3.15, CPython did not export all of the symbols needed by custom
 // interpreter loops it generates. This file enumerates all of the missing
