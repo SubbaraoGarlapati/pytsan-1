@@ -77,7 +77,14 @@ static int unsupported() {
     return -1;
 }
 
-int PyTSAN__Py_Instrument(PyCodeObject *, PyInterpreterState *) {
+int PyTSAN__Py_Instrument(PyCodeObject *code, PyInterpreterState *interp) {
+    // The eval loop can call _Py_Instrument() regardless of whether
+    // instrumentation is enabled, so check if there's even anything to do.
+    uint32_t global_version = (uint32_t)_Py_atomic_load_uintptr_relaxed(
+        &interp->ceval.instrumentation_version);
+    if (global_version == code->_co_instrumentation_version) {
+        return 0;
+    }
     return unsupported();
 }
 
