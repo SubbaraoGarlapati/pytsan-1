@@ -64,8 +64,11 @@ fn initialize(py: Python, options: &Options) -> PyResult<()> {
             return false;
         }
         if options.suppressions.is_some() {
-            if let Err(err) = suppressions::load_suppressions(options.suppressions.as_ref().unwrap()) {
-                PyRuntimeError::new_err(format!("Failed to load suppressions: {}", err)).restore(py);
+            if let Err(err) =
+                suppressions::load_suppressions(options.suppressions.as_ref().unwrap())
+            {
+                PyRuntimeError::new_err(format!("Failed to load suppressions: {}", err))
+                    .restore(py);
                 return false;
             }
         }
