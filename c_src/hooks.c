@@ -51,6 +51,15 @@ static PyObject* name(PyObject* self, PyObject* const *args, Py_ssize_t nargs) {
     return name##_original(self, args, nargs);                                    \
 }
 
+#define DEFINE_METH_FASTCALL_KEYWORDS_HOOK(name, hook_func)                                               \
+static PyCFunctionFastWithKeywords name##_original;                                                       \
+static PyObject* name(PyObject* self, PyObject* const *args, Py_ssize_t nargs, PyObject* kwnames) {       \
+    if (hook_func(self)) {                                                                                \
+        return NULL;                                                                                      \
+    }                                                                                                     \
+    return name##_original(self, args, nargs, kwnames);                                                   \
+}
+
 #define HOOK(method_name, hook_func) {(method_name), _PyCFunction_CAST(hook_func), (PyCFunction*) &(hook_func##_original)}
 #define ALIAS_HOOK(method_name, hook_func) {(method_name), _PyCFunction_CAST(hook_func), NULL}
 
@@ -113,6 +122,43 @@ static const Hook dict_hooks[] = {
   HOOK("setdefault", PyTSAN_dict_setdefault),
   HOOK("pop", PyTSAN_dict_pop),
   HOOK("popitem", PyTSAN_dict_popitem),
+};
+
+// List hooks - Read operations
+DEFINE_METH_O_HOOK(PyTSAN_list___getitem__, PyTSAN_HandleRead)
+DEFINE_METH_NOARGS_HOOK(PyTSAN_list___reversed__, PyTSAN_HandleRead)
+DEFINE_METH_NOARGS_HOOK(PyTSAN_list___sizeof__, PyTSAN_HandleRead)
+DEFINE_METH_NOARGS_HOOK(PyTSAN_list_copy, PyTSAN_HandleRead)
+DEFINE_METH_FASTCALL_HOOK(PyTSAN_list_index, PyTSAN_HandleRead)
+DEFINE_METH_O_HOOK(PyTSAN_list_count, PyTSAN_HandleRead)
+
+// List hooks - Write operations
+DEFINE_METH_NOARGS_HOOK(PyTSAN_list_clear, PyTSAN_HandleWrite)
+DEFINE_METH_O_HOOK(PyTSAN_list_append, PyTSAN_HandleWrite)
+DEFINE_METH_FASTCALL_HOOK(PyTSAN_list_insert, PyTSAN_HandleWrite)
+DEFINE_METH_O_HOOK(PyTSAN_list_extend, PyTSAN_HandleWrite)
+DEFINE_METH_FASTCALL_HOOK(PyTSAN_list_pop, PyTSAN_HandleWrite)
+DEFINE_METH_O_HOOK(PyTSAN_list_remove, PyTSAN_HandleWrite)
+DEFINE_METH_NOARGS_HOOK(PyTSAN_list_reverse, PyTSAN_HandleWrite)
+DEFINE_METH_FASTCALL_KEYWORDS_HOOK(PyTSAN_list_sort, PyTSAN_HandleWrite)
+
+static const Hook list_hooks[] = {
+  // Reads
+  HOOK("__getitem__", PyTSAN_list___getitem__),
+  HOOK("__reversed__", PyTSAN_list___reversed__),
+  HOOK("__sizeof__", PyTSAN_list___sizeof__),
+  HOOK("copy", PyTSAN_list_copy),
+  HOOK("index", PyTSAN_list_index),
+  HOOK("count", PyTSAN_list_count),
+  // Writes
+  HOOK("clear", PyTSAN_list_clear),
+  HOOK("append", PyTSAN_list_append),
+  HOOK("insert", PyTSAN_list_insert),
+  HOOK("extend", PyTSAN_list_extend),
+  HOOK("pop", PyTSAN_list_pop),
+  HOOK("remove", PyTSAN_list_remove),
+  HOOK("reverse", PyTSAN_list_reverse),
+  HOOK("sort", PyTSAN_list_sort),
 };
 
 typedef struct {
@@ -197,6 +243,7 @@ int PyTSAN_InitHooks() {
     HookBinding* lock_binding = NULL;
     HookBinding* rlock_binding = NULL;
     HookBinding* dict_binding = NULL;
+    HookBinding* list_binding = NULL;
     int res = 0;
 
     mod = PyImport_ImportModule("_thread");
@@ -235,10 +282,17 @@ int PyTSAN_InitHooks() {
         goto done;
     }
 
+    list_binding = make_hook_binding(&PyList_Type, list_hooks, ARRAY_SIZE(list_hooks));
+    if (list_binding == NULL) {
+        res = -1;
+        goto done;
+    }
+
     // TODO: In 3.14+ stop/start the world around these.
     install_hooks(lock_binding);
     install_hooks(rlock_binding);
     install_hooks(dict_binding);
+    install_hooks(list_binding);
 
 done:
     Py_XDECREF(mod);
@@ -247,5 +301,6 @@ done:
     free_hook_binding(lock_binding);
     free_hook_binding(rlock_binding);
     free_hook_binding(dict_binding);
+    free_hook_binding(list_binding);
     return res;
 }
