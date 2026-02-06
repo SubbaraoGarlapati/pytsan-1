@@ -4,7 +4,10 @@
 #include "internal/pycore_code.h"
 #include "internal/pycore_frame.h"
 #if PY_VERSION_HEX >= 0x030E0000
+#include "pytsan_build.h"
+SUPPRESS_UNUSED_PARAMETER_PUSH
 #include "internal/pycore_interpframe.h"
+SUPPRESS_UNUSED_PARAMETER_POP
 #endif
 
 static Py_tss_t PyTSAN_tss_key = Py_tss_NEEDS_INIT;
