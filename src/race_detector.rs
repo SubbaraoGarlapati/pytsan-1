@@ -31,9 +31,13 @@ static RACE_LOG: OnceLock<Mutex<Box<dyn io::Write + Send>>> = OnceLock::new();
 //
 // Races are written to stderr if `log_path` is None.
 //
-// The file is created if it doesn't exist and opened in append mode if it does.
+// If `log_path` is "stdout" or "stderr", the log is written to the corresponding
+// standard stream. Otherwise, the file is created if it doesn't exist and opened
+// in append mode if it does.
 pub fn init_race_log(log_path: &Option<String>) -> io::Result<()> {
     let writer: Box<dyn io::Write + Send> = match log_path {
+        Some(path) if path == "stdout" => Box::new(io::stdout()),
+        Some(path) if path == "stderr" => Box::new(io::stderr()),
         Some(path) => {
             let file = OpenOptions::new().create(true).append(true).open(&path)?;
             Box::new(file)
