@@ -1,5 +1,4 @@
 import sys
-
 import threading
 
 from . import _pytsan
@@ -20,10 +19,13 @@ def enable(*args, **kwargs):
     except ImportError:
         pass
     else:
+
         def run_in_subinterp(*args, **kwargs):
             raise RuntimeError("PyTSAN does not yet support subinterpreters")
+
         _testcapi.run_in_subinterp = run_in_subinterp
     _pytsan.enable(*args, **kwargs)
+
 
 enable.__doc__ = _pytsan.enable.__doc__
 
