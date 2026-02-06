@@ -3,6 +3,8 @@ use pyo3::prelude::*;
 use std::cmp;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, c_int};
+use std::fs::OpenOptions;
+use std::hash::Hash;
 use std::io;
 use std::ops::DerefMut;
 use std::sync::{LazyLock, Mutex, OnceLock};
@@ -24,6 +26,27 @@ static REPORTED_RACES: LazyLock<Mutex<HashSet<Race>>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
 
 static RACE_LOG: OnceLock<Mutex<Box<dyn io::Write + Send>>> = OnceLock::new();
+
+// Initialize the race log output.
+//
+// Races are written to stderr if `log_path` is None.
+//
+// If `log_path` is "stdout" or "stderr", the log is written to the corresponding
+// standard stream. Otherwise, the file is created if it doesn't exist and opened
+// in append mode if it does.
+pub fn init_race_log(log_path: &Option<String>) -> io::Result<()> {
+    let writer: Box<dyn io::Write + Send> = match log_path {
+        Some(path) if path == "stdout" => Box::new(io::stdout()),
+        Some(path) if path == "stderr" => Box::new(io::stderr()),
+        Some(path) => {
+            let file = OpenOptions::new().create(true).append(true).open(&path)?;
+            Box::new(file)
+        }
+        None => Box::new(io::stderr()),
+    };
+    let _ = RACE_LOG.set(Mutex::new(writer));
+    Ok(())
+}
 
 type Addr = usize;
 

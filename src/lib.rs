@@ -1,4 +1,4 @@
-use pyo3::exceptions::PyRuntimeError;
+use pyo3::exceptions::{PyIOError, PyRuntimeError};
 use pyo3::prelude::*;
 use std::env;
 use std::ffi::c_int;
@@ -20,33 +20,58 @@ unsafe extern "C" {
     fn PyTSAN_InitTSS() -> c_int;
 }
 
+struct Options {
+    log: Option<String>,
+    suppressions: Option<String>,
+}
+
 // Parse PYTSAN_OPTIONS environment variable and apply settings.
 // Format: "key1=value1:key2=value2" (colon-separated key=value pairs).
 // Supported options:
+//   - log=/path/to/file.txt
 //   - suppressions=/path/to/file.txt
-// TODO: factor this out of lib.rs and represent global options somehow.
-fn apply_options_from_env() {
-    let options = match env::var("PYTSAN_OPTIONS") {
-        Ok(val) => val,
-        Err(_) => return,
+fn parse_options_from_env() -> Options {
+    let mut result = Options {
+        log: None,
+        suppressions: None,
     };
-
-    for option in options.split(':') {
-        let option = option.trim();
-        if option.is_empty() {
-            continue;
-        }
-
-        if let Some(path) = option.strip_prefix("suppressions=") {
-            if let Err(e) = suppressions::load_suppressions(path) {
-                eprintln!("pytsan: failed to load suppressions from {}: {}", path, e);
+    if let Ok(options) = env::var("PYTSAN_OPTIONS") {
+        for option in options.split(':') {
+            let option = option.trim();
+            if option.is_empty() {
+                continue;
+            }
+            if let Some((name, val)) = option.split_once("=") {
+                match name {
+                    "log" => result.log = Some(val.to_string()),
+                    "suppressions" => result.suppressions = Some(val.to_string()),
+                    _ => {
+                        eprintln!("Unknown option: {name}");
+                    }
+                }
             }
         }
     }
+    result
 }
 
-fn initialize(py: Python) -> PyResult<()> {
+fn initialize(py: Python, options: &Options) -> PyResult<()> {
     let ok = *INIT_SUCCEEDED.get_or_init(|| {
+        if let Err(err) = race_detector::init_race_log(&options.log) {
+            let path = options.log.clone().unwrap_or("stderr".to_string());
+            PyIOError::new_err(format!("Failed opening {0}: {1}", path, err.to_string()))
+                .restore(py);
+            return false;
+        }
+        if options.suppressions.is_some() {
+            if let Err(err) =
+                suppressions::load_suppressions(options.suppressions.as_ref().unwrap())
+            {
+                PyRuntimeError::new_err(format!("Failed to load suppressions: {}", err))
+                    .restore(py);
+                return false;
+            }
+        }
         unsafe {
             if PyTSAN_InitTSS() < 0 {
                 return false;
@@ -58,7 +83,6 @@ fn initialize(py: Python) -> PyResult<()> {
                 return false;
             }
         }
-        apply_options_from_env();
         true
     });
     if ok {
@@ -70,13 +94,17 @@ fn initialize(py: Python) -> PyResult<()> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (suppressions=None))]
-fn enable(py: Python, suppressions: Option<&str>) -> PyResult<()> {
-    if let Some(path) = suppressions {
-        suppressions::load_suppressions(path)
-            .map_err(|e| PyRuntimeError::new_err(format!("Failed to load suppressions: {}", e)))?;
+#[pyo3(signature = (*, log=None, suppressions=None))]
+fn enable(py: Python, log: Option<String>, suppressions: Option<String>) -> PyResult<()> {
+    let mut options = parse_options_from_env();
+    // Keyword argument takes precedence over environment variable
+    if log.is_some() {
+        options.log = log;
     }
-    initialize(py)
+    if suppressions.is_some() {
+        options.suppressions = suppressions;
+    }
+    initialize(py, &options)
 }
 
 #[pymodule(gil_used = false)]
