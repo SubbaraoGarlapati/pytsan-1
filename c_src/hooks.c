@@ -15,7 +15,7 @@ typedef struct {
     PyCFunction* original;
 } Hook;
 
-#define DEFINE_HOOK(name, hook_func)                                     \
+#define DEFINE_METH_NOARGS_HOOK(name, hook_func)                        \
 static PyCFunction name##_original;                                      \
 static PyObject* name(PyObject* self, PyObject* args) {                  \
     if (hook_func(self)) {                                               \
@@ -24,7 +24,16 @@ static PyObject* name(PyObject* self, PyObject* args) {                  \
     return name##_original(self, args);                                  \
 }
 
-#define DEFINE_KW_HOOK(name, hook_func)                                  \
+#define DEFINE_METH_O_HOOK(name, hook_func)                              \
+static PyCFunction name##_original;                                      \
+static PyObject* name(PyObject* self, PyObject* args) {                  \
+    if (hook_func(self)) {                                               \
+        return NULL;                                                     \
+    }                                                                    \
+    return name##_original(self, args);                                  \
+}
+
+#define DEFINE_METH_KEYWORDS_HOOK(name, hook_func)                       \
 static PyCFunctionWithKeywords name##_original;                          \
 static PyObject* name(PyObject* self, PyObject* args, PyObject* kwds) {  \
     if (hook_func(self)) {                                               \
@@ -33,11 +42,20 @@ static PyObject* name(PyObject* self, PyObject* args, PyObject* kwds) {  \
     return name##_original(self, args, kwds);                            \
 }
 
+#define DEFINE_METH_FASTCALL_HOOK(name, hook_func)                                \
+static PyCFunctionFast name##_original;                                           \
+static PyObject* name(PyObject* self, PyObject* const *args, Py_ssize_t nargs) {  \
+    if (hook_func(self)) {                                                        \
+        return NULL;                                                              \
+    }                                                                             \
+    return name##_original(self, args, nargs);                                    \
+}
+
 #define HOOK(method_name, hook_func) {(method_name), _PyCFunction_CAST(hook_func), (PyCFunction*) &(hook_func##_original)}
 #define ALIAS_HOOK(method_name, hook_func) {(method_name), _PyCFunction_CAST(hook_func), NULL}
 
-DEFINE_KW_HOOK(PyTSAN_lock_acquire, PyTSAN_HandleLock)
-DEFINE_HOOK(PyTSAN_lock_release, PyTSAN_HandleUnlock)
+DEFINE_METH_KEYWORDS_HOOK(PyTSAN_lock_acquire, PyTSAN_HandleLock)
+DEFINE_METH_O_HOOK(PyTSAN_lock_release, PyTSAN_HandleUnlock)
 
 static Hook lock_hooks[] = {
   HOOK("acquire", PyTSAN_lock_acquire),
@@ -48,14 +66,53 @@ static Hook lock_hooks[] = {
   ALIAS_HOOK("__exit__", PyTSAN_lock_release)
 };
 
-DEFINE_KW_HOOK(PyTSAN_rlock_acquire, PyTSAN_HandleLock)
-DEFINE_HOOK(PyTSAN_rlock_release, PyTSAN_HandleUnlock)
+DEFINE_METH_KEYWORDS_HOOK(PyTSAN_rlock_acquire, PyTSAN_HandleLock)
+DEFINE_METH_O_HOOK(PyTSAN_rlock_release, PyTSAN_HandleUnlock)
 
 static const Hook rlock_hooks[] = {
   HOOK("acquire", PyTSAN_rlock_acquire),
   HOOK("release", PyTSAN_rlock_release),
   ALIAS_HOOK("__enter__", PyTSAN_rlock_acquire),
   ALIAS_HOOK("__exit__", PyTSAN_rlock_release)
+};
+
+// Dict hooks - Read operations
+DEFINE_METH_O_HOOK(PyTSAN_dict___contains__, PyTSAN_HandleRead)
+DEFINE_METH_O_HOOK(PyTSAN_dict___getitem__, PyTSAN_HandleRead)
+DEFINE_METH_NOARGS_HOOK(PyTSAN_dict___sizeof__, PyTSAN_HandleRead)
+DEFINE_METH_FASTCALL_HOOK(PyTSAN_dict_get, PyTSAN_HandleRead)
+DEFINE_METH_NOARGS_HOOK(PyTSAN_dict_keys, PyTSAN_HandleRead)
+DEFINE_METH_NOARGS_HOOK(PyTSAN_dict_items, PyTSAN_HandleRead)
+DEFINE_METH_NOARGS_HOOK(PyTSAN_dict_values, PyTSAN_HandleRead)
+DEFINE_METH_NOARGS_HOOK(PyTSAN_dict_copy, PyTSAN_HandleRead)
+DEFINE_METH_NOARGS_HOOK(PyTSAN_dict___reversed__, PyTSAN_HandleRead)
+
+// Dict hooks - Write operations
+DEFINE_METH_NOARGS_HOOK(PyTSAN_dict_clear, PyTSAN_HandleWrite)
+DEFINE_METH_KEYWORDS_HOOK(PyTSAN_dict_update, PyTSAN_HandleWrite)
+DEFINE_METH_FASTCALL_HOOK(PyTSAN_dict_setdefault, PyTSAN_HandleWrite)
+DEFINE_METH_FASTCALL_HOOK(PyTSAN_dict_pop, PyTSAN_HandleWrite)
+DEFINE_METH_NOARGS_HOOK(PyTSAN_dict_popitem, PyTSAN_HandleWrite)
+
+static const Hook dict_hooks[] = {
+  // Reads
+  HOOK("__contains__", PyTSAN_dict___contains__),
+  HOOK("__getitem__", PyTSAN_dict___getitem__),
+  HOOK("__sizeof__", PyTSAN_dict___sizeof__),
+  HOOK("get", PyTSAN_dict_get),
+  HOOK("keys", PyTSAN_dict_keys),
+  HOOK("items", PyTSAN_dict_items),
+  HOOK("values", PyTSAN_dict_values),
+  HOOK("copy", PyTSAN_dict_copy),
+  HOOK("__reversed__", PyTSAN_dict___reversed__),
+  // Writes
+  HOOK("clear", PyTSAN_dict_clear),
+  HOOK("update", PyTSAN_dict_update),
+  // Technically this is a conditional write, but treat it conservatively as
+  // always writing to the dictionary.
+  HOOK("setdefault", PyTSAN_dict_setdefault),
+  HOOK("pop", PyTSAN_dict_pop),
+  HOOK("popitem", PyTSAN_dict_popitem),
 };
 
 typedef struct {
@@ -139,6 +196,7 @@ int PyTSAN_InitHooks() {
     PyTypeObject* rlock_type = NULL;
     HookBinding* lock_binding = NULL;
     HookBinding* rlock_binding = NULL;
+    HookBinding* dict_binding = NULL;
     int res = 0;
 
     mod = PyImport_ImportModule("_thread");
@@ -171,9 +229,16 @@ int PyTSAN_InitHooks() {
         goto done;
     }
 
+    dict_binding = make_hook_binding(&PyDict_Type, dict_hooks, ARRAY_SIZE(dict_hooks));
+    if (dict_binding == NULL) {
+        res = -1;
+        goto done;
+    }
+
     // TODO: In 3.14+ stop/start the world around these.
     install_hooks(lock_binding);
     install_hooks(rlock_binding);
+    install_hooks(dict_binding);
 
 done:
     Py_XDECREF(mod);
@@ -181,5 +246,6 @@ done:
     Py_XDECREF(rlock_type);
     free_hook_binding(lock_binding);
     free_hook_binding(rlock_binding);
+    free_hook_binding(dict_binding);
     return res;
 }
