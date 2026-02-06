@@ -1,0 +1,28 @@
+; CHECK: {{read-write|write-read}} race on 0x
+; CHECK:     LIST.pop
+; CHECK: {{read-write|write-read}} race on 0x
+; CHECK:     LIST.clear
+; CHECK: {{read-write|write-read}} race on 0x
+; CHECK:     LIST.append
+; CHECK: {{read-write|write-read}} race on 0x
+; CHECK:     LIST.insert
+; CHECK: {{read-write|write-read}} race on 0x
+; CHECK:     LIST.extend
+; CHECK: {{read-write|write-read}} race on 0x
+; CHECK:     LIST.remove
+; CHECK: {{read-write|write-read}} race on 0x
+; CHECK:     LIST.reverse
+; CHECK: {{read-write|write-read}} race on 0x
+; CHECK:     LIST.sort
+; CHECK: {{read-write|write-read}} race on 0x
+; CHECK:     LIST.__getitem__
+; CHECK: {{read-write|write-read}} race on 0x
+; CHECK:     LIST.__reversed__
+; CHECK: {{read-write|write-read}} race on 0x
+; CHECK:     LIST.__sizeof__
+; CHECK: {{read-write|write-read}} race on 0x
+; CHECK:     LIST.copy
+; CHECK: {{read-write|write-read}} race on 0x
+; CHECK:     LIST.index
+; CHECK: {{read-write|write-read}} race on 0x
+; CHECK:     LIST.count
