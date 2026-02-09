@@ -158,10 +158,7 @@ mod tests {
 
     #[test]
     fn test_strip_prefix_first_match_wins() {
-        let prefixes = vec![
-            "/home/user/".to_string(),
-            "/home/user/project/".to_string(),
-        ];
+        let prefixes = vec!["/home/user/".to_string(), "/home/user/project/".to_string()];
         assert_eq!(
             strip_prefixes_from_list("/home/user/project/src/main.py", &prefixes),
             "project/src/main.py"
