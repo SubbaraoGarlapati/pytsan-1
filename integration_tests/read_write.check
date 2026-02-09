@@ -1,5 +1,7 @@
-; CHECK: {{read-write|write-read}} race on 0x
+; CHECK: ====================
+; CHECK-NEXT: WARNING: PyTSAN: {{read-write|write-read}} race on 0x
 ; CHECK: Current {{read|write}}:
 ; CHECK-NEXT:   File '{{[^']+}}', line {{\d+}}, in {{reader|writer}}
 ; CHECK: Previous {{read|write}}:
 ; CHECK-NEXT:   File '{{[^']+}}', line {{\d+}}, in {{reader|writer}}
+; CHECK: ====================
