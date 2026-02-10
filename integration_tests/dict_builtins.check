@@ -1,26 +1,39 @@
-; CHECK: {{read-write|write-read}} race on 0x
+; CHECK: WARNING: PyTSAN: {{read-write|write-read}} race on 0x
 ; CHECK:     DICT.pop
-; CHECK: {{read-write|write-read}} race on 0x
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{read-write|write-read}} race on 0x
 ; CHECK:     DICT.popitem
-; CHECK: {{read-write|write-read}} race on 0x
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{read-write|write-read}} race on 0x
 ; CHECK:     DICT.clear
-; CHECK: {{read-write|write-read}} race on 0x
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{read-write|write-read}} race on 0x
 ; CHECK:     DICT.update
-; CHECK: {{read-write|write-read}} race on 0x
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{read-write|write-read}} race on 0x
 ; CHECK:     DICT.setdefault
-; CHECK: {{read-write|write-read}} race on 0x
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{read-write|write-read}} race on 0x
 ; CHECK:     DICT.get
-; CHECK: {{read-write|write-read}} race on 0x
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{read-write|write-read}} race on 0x
 ; CHECK:     DICT.copy
-; CHECK: {{read-write|write-read}} race on 0x
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{read-write|write-read}} race on 0x
 ; CHECK:     DICT.keys
-; CHECK: {{read-write|write-read}} race on 0x
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{read-write|write-read}} race on 0x
 ; CHECK:     DICT.items
-; CHECK: {{read-write|write-read}} race on 0x
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{read-write|write-read}} race on 0x
 ; CHECK:     DICT.values
-; CHECK: {{read-write|write-read}} race on 0x
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{read-write|write-read}} race on 0x
 ; CHECK:     DICT.__contains__
-; CHECK: {{read-write|write-read}} race on 0x
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{read-write|write-read}} race on 0x
 ; CHECK:     DICT.__getitem__
-; CHECK: {{read-write|write-read}} race on 0x
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{read-write|write-read}} race on 0x
 ; CHECK:     DICT.__sizeof__
+; CHECK: ====================

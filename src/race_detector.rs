@@ -485,9 +485,10 @@ fn report_race(vaddr: Addr, race: Race, log: &mut impl io::Write) -> io::Result<
         return Ok(());
     }
 
+    writeln!(log, "====================")?;
     writeln!(
         log,
-        "{}-{} race on {:#x} ({}) detected:",
+        "WARNING: PyTSAN: {}-{} race on {:#x} ({}):",
         race.prev_access.to_str(),
         race.cur_access.to_str(),
         vaddr,
@@ -497,6 +498,7 @@ fn report_race(vaddr: Addr, race: Race, log: &mut impl io::Write) -> io::Result<
     print_stack(&race.cur_stack, log)?;
     writeln!(log, "Previous {}:", race.prev_access.to_str())?;
     print_stack(&race.prev_stack, log)?;
+    writeln!(log, "====================")?;
     Ok(())
 }
 
@@ -818,19 +820,23 @@ mod tests {
         let _ = report_race(0, race0.clone(), &mut buffer);
         let _ = report_race(0, race1.clone(), &mut buffer);
         let _ = report_race(0, race1.clone(), &mut buffer);
-        let expected = "write-read race on 0x0 (<null>) detected:
+        let expected = "====================
+WARNING: PyTSAN: write-read race on 0x0 (<null>):
 Current read:
   File 'test.py', line 1, in foo
   File 'test.py', line 10, in bar
 Previous write:
   File 'test.py', line 20, in writer
-write-read race on 0x0 (<null>) detected:
+====================
+====================
+WARNING: PyTSAN: write-read race on 0x0 (<null>):
 Current read:
   File 'src/testdata/linecache_test.txt', line 1, in foo
     line one
   File 'test.py', line 5, in baz
 Previous write:
   File 'test.py', line 25, in writer2
+====================
 "
         .to_string();
         assert_eq!(String::from_utf8(buffer).unwrap(), expected);
