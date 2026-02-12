@@ -23,6 +23,7 @@ unsafe extern "C" {
 struct Options {
     log: Option<String>,
     suppressions: Option<String>,
+    strip_prefix: Option<String>,
 }
 
 // Parse PYTSAN_OPTIONS environment variable and apply settings.
@@ -30,10 +31,12 @@ struct Options {
 // Supported options:
 //   - log=/path/to/file.txt
 //   - suppressions=/path/to/file.txt
+//   - strip_prefix=/prefix/one,/prefix/two
 fn parse_options_from_env() -> Options {
     let mut result = Options {
         log: None,
         suppressions: None,
+        strip_prefix: None,
     };
     if let Ok(options) = env::var("PYTSAN_OPTIONS") {
         for option in options.split(':') {
@@ -45,6 +48,7 @@ fn parse_options_from_env() -> Options {
                 match name {
                     "log" => result.log = Some(val.to_string()),
                     "suppressions" => result.suppressions = Some(val.to_string()),
+                    "strip_prefix" => result.strip_prefix = Some(val.to_string()),
                     _ => {
                         eprintln!("Unknown option: {name}");
                     }
@@ -72,6 +76,9 @@ fn initialize(py: Python, options: &Options) -> PyResult<()> {
                 return false;
             }
         }
+        if let Some(ref strip_prefix) = options.strip_prefix {
+            stack::init_strip_prefixes(strip_prefix);
+        }
         unsafe {
             if PyTSAN_InitTSS() < 0 {
                 return false;
@@ -94,8 +101,13 @@ fn initialize(py: Python, options: &Options) -> PyResult<()> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (*, log=None, suppressions=None))]
-fn enable(py: Python, log: Option<String>, suppressions: Option<String>) -> PyResult<()> {
+#[pyo3(signature = (*, log=None, suppressions=None, strip_prefix=None))]
+fn enable(
+    py: Python,
+    log: Option<String>,
+    suppressions: Option<String>,
+    strip_prefix: Option<String>,
+) -> PyResult<()> {
     let mut options = parse_options_from_env();
     // Keyword argument takes precedence over environment variable
     if log.is_some() {
@@ -103,6 +115,9 @@ fn enable(py: Python, log: Option<String>, suppressions: Option<String>) -> PyRe
     }
     if suppressions.is_some() {
         options.suppressions = suppressions;
+    }
+    if strip_prefix.is_some() {
+        options.strip_prefix = strip_prefix;
     }
     initialize(py, &options)
 }
