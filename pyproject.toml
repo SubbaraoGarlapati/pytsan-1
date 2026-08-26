@@ -15,3 +15,6 @@ dynamic = ["version"]
 features = ["pyo3/extension-module"]
 python-source = "python"
 module-name = "pytsan._pytsan"
+
+[tool.black]
+force-exclude = ".*"
