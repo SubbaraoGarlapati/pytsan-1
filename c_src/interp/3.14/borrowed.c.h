@@ -521,7 +521,7 @@ PyTSAN__Py_TriggerGC(struct _gc_runtime_state *gcstate)
 {
     PyThreadState *tstate = _PyThreadState_GET();
     if (gcstate->enabled &&
-        gcstate->young.threshold != 0 &&
+        gcstate->generations[0].threshold != 0 &&
         !_Py_atomic_load_int_relaxed(&gcstate->collecting) &&
         !_PyErr_Occurred(tstate))
     {
