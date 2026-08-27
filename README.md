@@ -43,6 +43,13 @@ pytsan.enable()
 # Code to test follows...
 ```
 
+Options can also be passed through `PYTSAN_OPTIONS`. For example, `%pid` in a
+log file path is replaced with the current process ID:
+
+```sh
+PYTSAN_OPTIONS='log=/tmp/pytsan-%pid.log' python program.py
+```
+
 PyTSAN will report the stack of the current Python thread when it detects a
 potential bug. For example, you'll see something like the following when you
 run `integration_tests/read_write.py` with PyTSAN enabled:
