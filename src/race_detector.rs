@@ -7,6 +7,7 @@ use std::fs::OpenOptions;
 use std::hash::Hash;
 use std::io;
 use std::ops::DerefMut;
+use std::process;
 use std::sync::{LazyLock, Mutex, OnceLock};
 
 use crate::reftracer::{RefTracerEvent, register_reftracer_callback};
@@ -33,13 +34,19 @@ static RACE_LOG: OnceLock<Mutex<Box<dyn io::Write + Send>>> = OnceLock::new();
 //
 // If `log_path` is "stdout" or "stderr", the log is written to the corresponding
 // standard stream. Otherwise, the file is created if it doesn't exist and opened
-// in append mode if it does.
+// in append mode if it does. Any `%pid` qualifiers in the file path are replaced
+// with the current process ID.
+fn expand_log_path(path: &str) -> String {
+    path.replace("%pid", &process::id().to_string())
+}
+
 pub fn init_race_log(log_path: &Option<String>) -> io::Result<()> {
     let writer: Box<dyn io::Write + Send> = match log_path {
         Some(path) if path == "stdout" => Box::new(io::stdout()),
         Some(path) if path == "stderr" => Box::new(io::stderr()),
         Some(path) => {
-            let file = OpenOptions::new().create(true).append(true).open(&path)?;
+            let path = expand_log_path(path);
+            let file = OpenOptions::new().create(true).append(true).open(path)?;
             Box::new(file)
         }
         None => Box::new(io::stderr()),
@@ -571,6 +578,21 @@ mod tests {
             $race_detector.handle_unlock(&mut $thread, $lock_addr);
             result
         }};
+    }
+
+    #[test]
+    fn test_expand_log_path_replaces_pid_qualifiers() {
+        let pid = process::id();
+        assert_eq!(
+            expand_log_path("/tmp/pytsan-%pid-%pid.log"),
+            format!("/tmp/pytsan-{pid}-{pid}.log"),
+            "all %pid qualifiers should be replaced"
+        );
+        assert_eq!(
+            expand_log_path("/tmp/pytsan.log"),
+            "/tmp/pytsan.log",
+            "paths without a %pid qualifier should be unchanged"
+        );
     }
 
     #[test]
