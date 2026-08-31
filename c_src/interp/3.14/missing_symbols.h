@@ -144,3 +144,12 @@ _Py_CODEUNIT *
 PyTSAN__Py_call_instrumentation_jump(
     _Py_CODEUNIT *instr, PyThreadState *tstate, int event,
     _PyInterpreterFrame *frame, _Py_CODEUNIT *src, _Py_CODEUNIT *dest);
+
+#ifdef Py_GIL_DISABLED
+#define _PyList_GetItemRef PyTSAN__PyList_GetItemRef
+PyObject *PyTSAN__PyList_GetItemRef(PyListObject *list, Py_ssize_t i);
+
+#define _PyList_GetItemRefNoLock PyTSAN__PyList_GetItemRefNoLock
+int PyTSAN__PyList_GetItemRefNoLock(
+    PyListObject *list, Py_ssize_t i, _PyStackRef *result);
+#endif

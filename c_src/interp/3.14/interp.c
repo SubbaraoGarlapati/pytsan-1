@@ -4,6 +4,10 @@
 
 #include <Python.h>
 
+#if Py_TAIL_CALL_INTERP
+#undef Py_TAIL_CALL_INTERP
+#define Py_TAIL_CALL_INTERP 0
+#endif
 
 SUPPRESS_UNUSED_PARAMETER_PUSH
 #include "internal/pycore_interpframe.h"
@@ -452,13 +456,25 @@ static int init_func_vectorcall() {
 }
 
 int PyTSAN_InitInterp() {
+    // Installing the alternate evaluation loop assumes no additional Python
+    // threads exist yet.
+    PyInterpreterState *interp = PyInterpreterState_Get();
+    Py_ssize_t thread_count =
+        _Py_atomic_load_ssize_relaxed(&interp->threads.count);
+    if (thread_count > 0) {
+        PyErr_SetString(
+            PyExc_RuntimeError,
+            "pytsan must be enabled before starting additional threads");
+        return -1;
+    }
+
     if (init_func_vectorcall() < 0) {
         return -1;
     }
     if (init_instrumentation_constants() < 0) {
         return -1;
     }
-    _PyInterpreterState_SetEvalFrameFunc(PyInterpreterState_Get(), PyTSAN_EvalFrame);
+    _PyInterpreterState_SetEvalFrameFunc(interp, PyTSAN_EvalFrame);
     return 0;
 }
 

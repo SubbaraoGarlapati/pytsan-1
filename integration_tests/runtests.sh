@@ -31,6 +31,9 @@ pip install -r "${TESTS_DIR}/requirements.txt"
 log "Building package"
 maturin develop --manifest-path "${REPO_ROOT}/Cargo.toml"
 
+log "Running initialization tests"
+python3 -m unittest "${REPO_ROOT}/python/tests/test_enable.py"
+
 log "Setting up sitecustomize"
 PY_VERSION=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
 PY_VERSION_SUFFIX=$(python3 -c 'import sys; print("t" if " free-threading build " in sys.version else "")')
