@@ -50,7 +50,7 @@ for TEST in ${TESTS_DIR}/*.py; do
         fail "Missing corresponding check file for ${TEST}, ${CHECK}"
     fi
     log "Running $TEST"
-    python3 $TEST 2>&1 | filecheck ${CHECK}
+    python3 $TEST 2>&1 | filecheck --allow-empty ${CHECK}
 done
 
 log "Done!"

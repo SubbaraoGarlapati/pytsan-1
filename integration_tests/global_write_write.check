@@ -1,0 +1,7 @@
+; CHECK: ====================
+; CHECK-NEXT: WARNING: PyTSAN: write-write race on 0x
+; CHECK: Current write:
+; CHECK-NEXT:   File '{{[^']+}}', line 9, in global_writer
+; CHECK: Previous write:
+; CHECK-NEXT:   File '{{[^']+}}', line 9, in global_writer
+; CHECK: ====================

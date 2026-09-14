@@ -172,6 +172,42 @@ dummy_func(
             ERROR_IF(err);
         }
 
+        override op(_LOAD_GLOBAL, ( -- res[1])) {
+            PyObject *name = GETITEM(FRAME_CO_NAMES, oparg>>1);
+            int tsan_err = PyTSAN_HandleRead(GLOBALS());
+            ERROR_IF(tsan_err < 0);
+            _PyEval_LoadGlobalStackRef(GLOBALS(), BUILTINS(), name, res);
+            ERROR_IF(PyStackRef_IsNull(*res));
+        }
+
+        override inst(STORE_GLOBAL, (v --)) {
+            PyObject *name = GETITEM(FRAME_CO_NAMES, oparg);
+            int err = PyTSAN_HandleWrite(GLOBALS());
+            if (!err) {
+                err = PyDict_SetItem(GLOBALS(), name, PyStackRef_AsPyObjectBorrow(v));
+            }
+            PyStackRef_CLOSE(v);
+            ERROR_IF(err);
+        }
+
+        override inst(DELETE_GLOBAL, (--)) {
+            PyObject *name = GETITEM(FRAME_CO_NAMES, oparg);
+            int tsan_err = PyTSAN_HandleWrite(GLOBALS());
+            if (tsan_err < 0) {
+                ERROR_NO_POP();
+            }
+            int err = PyDict_Pop(GLOBALS(), name, NULL);
+            // Can't use ERROR_IF here.
+            if (err < 0) {
+                ERROR_NO_POP();
+            }
+            if (err == 0) {
+                _PyEval_FormatExcCheckArg(tstate, PyExc_NameError,
+                                          NAME_ERROR_MSG, name);
+                ERROR_NO_POP();
+            }
+        }
+
 // END BYTECODES //
 
     }
