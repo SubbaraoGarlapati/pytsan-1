@@ -42,9 +42,33 @@ import pytsan
 pytsan.enable(suppressions="${REPO_ROOT}/integration_tests/suppressions.txt")
 EOF
 
+# TODO: delete when 3.13 support lands.
+PY314_ONLY=(
+    global_delete_read
+    global_locked
+    global_write_read
+    global_write_write
+)
+
+SUPPORTS_GLOBALS=$(python3 -c 'import sys; print(int(sys.version_info >= (3, 14)))')
+
+is_py314_only() {
+    local case
+    for case in "${PY314_ONLY[@]}"; do
+        if [[ "${case}" == "$1" ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 log "Running tests"
 for TEST in ${TESTS_DIR}/*.py; do
     TEST_NAME="${TEST##*/}"
+    if [[ "${SUPPORTS_GLOBALS}" == "0" ]] && is_py314_only "${TEST_NAME%.py}"; then
+        log "Skipping ${TEST} (requires Python 3.14+)"
+        continue
+    fi
     CHECK="${TESTS_DIR}/${TEST_NAME%.*}.check"
     if [[ ! -f "${CHECK}" ]]; then
         fail "Missing corresponding check file for ${TEST}, ${CHECK}"
