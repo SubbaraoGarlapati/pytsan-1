@@ -208,6 +208,64 @@ dummy_func(
             }
         }
 
+        // LOCALS() is the globals dict in a module frame.
+        override inst(LOAD_NAME, (-- v)) {
+            PyObject *name = GETITEM(FRAME_CO_NAMES, oparg);
+            PyObject *ns = LOCALS();
+            // _PyEval_LoadName() reports the NULL namespace itself.
+            int tsan_err = ns == NULL ? 0 : PyTSAN_HandleRead(ns);
+            ERROR_IF(tsan_err < 0);
+            PyObject *v_o = _PyEval_LoadName(tstate, frame, name);
+            ERROR_IF(v_o == NULL);
+            v = PyStackRef_FromPyObjectSteal(v_o);
+        }
+
+        override inst(STORE_NAME, (v --)) {
+            PyObject *name = GETITEM(FRAME_CO_NAMES, oparg);
+            PyObject *ns = LOCALS();
+            int err;
+            if (ns == NULL) {
+                _PyErr_Format(tstate, PyExc_SystemError,
+                              "no locals found when storing %R", name);
+                PyStackRef_CLOSE(v);
+                ERROR_IF(true);
+            }
+            err = PyTSAN_HandleWrite(ns);
+            if (!err) {
+                if (PyDict_CheckExact(ns)) {
+                    err = PyDict_SetItem(ns, name, PyStackRef_AsPyObjectBorrow(v));
+                }
+                else {
+                    err = PyObject_SetItem(ns, name, PyStackRef_AsPyObjectBorrow(v));
+                }
+            }
+            PyStackRef_CLOSE(v);
+            ERROR_IF(err);
+        }
+
+        override inst(DELETE_NAME, (--)) {
+            PyObject *name = GETITEM(FRAME_CO_NAMES, oparg);
+            PyObject *ns = LOCALS();
+            int err;
+            if (ns == NULL) {
+                _PyErr_Format(tstate, PyExc_SystemError,
+                              "no locals when deleting %R", name);
+                ERROR_NO_POP();
+            }
+            int tsan_err = PyTSAN_HandleWrite(ns);
+            if (tsan_err < 0) {
+                ERROR_NO_POP();
+            }
+            err = PyObject_DelItem(ns, name);
+            // Can't use ERROR_IF here.
+            if (err != 0) {
+                _PyEval_FormatExcCheckArg(tstate, PyExc_NameError,
+                                          NAME_ERROR_MSG,
+                                          name);
+                ERROR_NO_POP();
+            }
+        }
+
 // END BYTECODES //
 
     }

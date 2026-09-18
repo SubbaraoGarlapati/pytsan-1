@@ -5351,6 +5351,12 @@
                 JUMP_TO_LABEL(error);
             }
             _PyFrame_SetStackPointer(frame, stack_pointer);
+            int tsan_err = PyTSAN_HandleWrite(ns);
+            stack_pointer = _PyFrame_GetStackPointer(frame);
+            if (tsan_err < 0) {
+                JUMP_TO_LABEL(error);
+            }
+            _PyFrame_SetStackPointer(frame, stack_pointer);
             err = PyObject_DelItem(ns, name);
             stack_pointer = _PyFrame_GetStackPointer(frame);
             if (err != 0) {
@@ -9588,6 +9594,13 @@
             INSTRUCTION_STATS(LOAD_NAME);
             _PyStackRef v;
             PyObject *name = GETITEM(FRAME_CO_NAMES, oparg);
+            PyObject *ns = LOCALS();
+            _PyFrame_SetStackPointer(frame, stack_pointer);
+            int tsan_err = ns == NULL ? 0 : PyTSAN_HandleRead(ns);
+            stack_pointer = _PyFrame_GetStackPointer(frame);
+            if (tsan_err < 0) {
+                JUMP_TO_LABEL(error);
+            }
             _PyFrame_SetStackPointer(frame, stack_pointer);
             PyObject *v_o = _PyEval_LoadName(tstate, frame, name);
             stack_pointer = _PyFrame_GetStackPointer(frame);
@@ -11400,15 +11413,20 @@
                 stack_pointer = _PyFrame_GetStackPointer(frame);
                 JUMP_TO_LABEL(error);
             }
-            if (PyDict_CheckExact(ns)) {
-                _PyFrame_SetStackPointer(frame, stack_pointer);
-                err = PyDict_SetItem(ns, name, PyStackRef_AsPyObjectBorrow(v));
-                stack_pointer = _PyFrame_GetStackPointer(frame);
-            }
-            else {
-                _PyFrame_SetStackPointer(frame, stack_pointer);
-                err = PyObject_SetItem(ns, name, PyStackRef_AsPyObjectBorrow(v));
-                stack_pointer = _PyFrame_GetStackPointer(frame);
+            _PyFrame_SetStackPointer(frame, stack_pointer);
+            err = PyTSAN_HandleWrite(ns);
+            stack_pointer = _PyFrame_GetStackPointer(frame);
+            if (!err) {
+                if (PyDict_CheckExact(ns)) {
+                    _PyFrame_SetStackPointer(frame, stack_pointer);
+                    err = PyDict_SetItem(ns, name, PyStackRef_AsPyObjectBorrow(v));
+                    stack_pointer = _PyFrame_GetStackPointer(frame);
+                }
+                else {
+                    _PyFrame_SetStackPointer(frame, stack_pointer);
+                    err = PyObject_SetItem(ns, name, PyStackRef_AsPyObjectBorrow(v));
+                    stack_pointer = _PyFrame_GetStackPointer(frame);
+                }
             }
             stack_pointer += -1;
             assert(WITHIN_STACK_BOUNDS());
