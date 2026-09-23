@@ -44,6 +44,9 @@ EOF
 
 # TODO: delete when 3.13 support lands.
 PY314_ONLY=(
+    deref_delete_read
+    deref_locked
+    deref_write_read
     exec_write_read
     global_delete_read
     global_locked

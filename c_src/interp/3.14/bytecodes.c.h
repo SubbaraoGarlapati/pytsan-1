@@ -266,6 +266,41 @@ dummy_func(
             }
         }
 
+        override inst(DELETE_DEREF, (--)) {
+            PyObject *cell = PyStackRef_AsPyObjectBorrow(GETLOCAL(oparg));
+            int tsan_err = PyTSAN_HandleWrite(cell);
+            if (tsan_err < 0) {
+                ERROR_NO_POP();
+            }
+            PyObject *oldobj = PyCell_SwapTakeRef((PyCellObject *)cell, NULL);
+            if (oldobj == NULL) {
+                _PyEval_FormatExcUnbound(tstate, _PyFrame_GetCode(frame), oparg);
+                ERROR_NO_POP();
+            }
+            Py_DECREF(oldobj);
+        }
+
+        override inst(LOAD_DEREF, ( -- value)) {
+            PyCellObject *cell = (PyCellObject *)PyStackRef_AsPyObjectBorrow(GETLOCAL(oparg));
+            int tsan_err = PyTSAN_HandleRead((PyObject *)cell);
+            ERROR_IF(tsan_err < 0);
+            value = _PyCell_GetStackRef(cell);
+            if (PyStackRef_IsNull(value)) {
+                _PyEval_FormatExcUnbound(tstate, _PyFrame_GetCode(frame), oparg);
+                ERROR_IF(true);
+            }
+        }
+
+        override inst(STORE_DEREF, (v --)) {
+            PyCellObject *cell = (PyCellObject *)PyStackRef_AsPyObjectBorrow(GETLOCAL(oparg));
+            int tsan_err = PyTSAN_HandleWrite((PyObject *)cell);
+            if (tsan_err < 0) {
+                PyStackRef_CLOSE(v);
+                ERROR_IF(true);
+            }
+            PyCell_SetTakeRef(cell, PyStackRef_AsPyObjectSteal(v));
+        }
+
 // END BYTECODES //
 
     }

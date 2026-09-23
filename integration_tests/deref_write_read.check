@@ -1,0 +1,7 @@
+; CHECK: ====================
+; CHECK-NEXT: WARNING: PyTSAN: {{read-write|write-read}} race on 0x{{[0-9a-f]+}} (cell):
+; CHECK: Current {{read|write}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{\d+}}, in {{initializer|reader}}
+; CHECK: Previous {{read|write}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{\d+}}, in {{initializer|reader}}
+; CHECK: ====================
