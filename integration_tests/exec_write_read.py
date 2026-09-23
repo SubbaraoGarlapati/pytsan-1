@@ -1,7 +1,7 @@
 import builtins
 import threading
 
-NAMESPACE = {"SHARED": 0, "__builtins__": builtins}
+NAMESPACE = {"SHARED": 0, "__builtins__": builtins, "__name__": __name__}
 
 WRITE = compile("SHARED = 1", "<exec_writer>", "exec")
 READ = compile("SHARED", "<exec_reader>", "exec")

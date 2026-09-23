@@ -1,12 +1,12 @@
 use pyo3::ffi;
 use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyModule, PyString};
 use std::cmp;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, c_int};
 use std::fs::OpenOptions;
 use std::hash::Hash;
 use std::io;
-use std::ops::DerefMut;
 use std::process;
 use std::sync::{LazyLock, Mutex, OnceLock};
 
@@ -452,6 +452,58 @@ unsafe fn get_object_type_name(addr: Addr) -> &'static str {
         .unwrap_or("<unknown>")
 }
 
+unsafe fn describe_object(addr: Addr) -> String {
+    let type_name = unsafe { get_object_type_name(addr) };
+    if type_name != "dict" {
+        return type_name.to_owned();
+    }
+    match unsafe { globals_module_name(addr) } {
+        Some(name) => format!("globals of '{name}'"),
+        None => type_name.to_owned(),
+    }
+}
+
+// If `addr` is some module's `__dict__`, return that module's name.
+unsafe fn globals_module_name(addr: Addr) -> Option<String> {
+    let py = unsafe { Python::assume_attached() };
+    let dict = unsafe { Bound::from_borrowed_ptr(py, addr as *mut ffi::PyObject) }
+        .cast_into_exact::<PyDict>()
+        .ok()?;
+    // The lookups below both suppress and set errors, so stash whatever
+    // exception the interpreter was already carrying.
+    let raised = PyErr::take(py);
+    let name = lookup_module_name(py, &dict).ok().flatten();
+    if let Some(raised) = raised {
+        raised.restore(py);
+    }
+    name
+}
+
+fn lookup_module_name(py: Python<'_>, dict: &Bound<'_, PyDict>) -> PyResult<Option<String>> {
+    let Some(name) = dict.get_item("__name__")? else {
+        return Ok(None);
+    };
+    let Ok(name) = name.cast::<PyString>() else {
+        return Ok(None);
+    };
+    let modules = py
+        .import("sys")?
+        .getattr("modules")?
+        .cast_into::<PyDict>()
+        .map_err(PyErr::from)?;
+    let Some(module) = modules.get_item(name)? else {
+        return Ok(None);
+    };
+    let Ok(module) = module.cast::<PyModule>() else {
+        return Ok(None);
+    };
+    // Any dict can carry a __name__ (e.g. globals().copy()) so rely on identity for proof
+    if !module.dict().is(dict) {
+        return Ok(None);
+    }
+    Ok(Some(name.to_str()?.to_owned()))
+}
+
 // Key used to identify unique races for deduplication.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct Race {
@@ -499,7 +551,7 @@ fn report_race(vaddr: Addr, race: Race, log: &mut impl io::Write) -> io::Result<
         race.prev_access.to_str(),
         race.cur_access.to_str(),
         vaddr,
-        unsafe { get_object_type_name(vaddr) }
+        unsafe { describe_object(vaddr) }
     )?;
     writeln!(log, "Current {}:", race.cur_access.to_str())?;
     print_stack(&race.cur_stack, log)?;
@@ -510,11 +562,15 @@ fn report_race(vaddr: Addr, race: Race, log: &mut impl io::Write) -> io::Result<
 }
 
 fn report_race_to_log(vaddr: Addr, race: Race) -> io::Result<()> {
+    // Formatting the object description may call back into Python and re-enter
+    // PyTSAN, so finish rendering before holding the non-reentrant log mutex.
+    let mut buffer = Vec::new();
+    report_race(vaddr, race, &mut buffer)?;
     let mut log = RACE_LOG
         .get_or_init(|| Mutex::new(Box::new(io::stderr())))
         .lock()
         .unwrap();
-    report_race(vaddr, race, log.deref_mut())
+    log.write_all(&buffer)
 }
 
 #[unsafe(no_mangle)]
@@ -525,21 +581,27 @@ pub extern "C" fn PyTSAN_HandleWrite(obj: *const ffi::PyObject) -> c_int {
     }
     let stack = get_py_stack();
 
-    map_thread(|thread| {
-        let vaddr = obj as Addr;
-        let result = DETECTOR.handle_write(thread, vaddr, stack.clone());
-        if let Some(prev_acc) = result {
-            let race = Race::new(
+    let vaddr = obj as Addr;
+    let mut race = None;
+    let result = map_thread(|thread| {
+        if let Some(prev_acc) = DETECTOR.handle_write(thread, vaddr, stack.clone()) {
+            race = Some(Race::new(
                 stack,
                 AccessKind::Write,
                 prev_acc.stack().clone(),
                 prev_acc.kind(),
-            );
-            if let Err(e) = report_race_to_log(vaddr, race) {
-                eprintln!("failed to report race: {e}");
-            }
+            ));
         }
-    })
+    });
+    if result < 0 {
+        return result;
+    }
+    if let Some(race) = race
+        && let Err(e) = report_race_to_log(vaddr, race)
+    {
+        eprintln!("failed to report race: {e}");
+    }
+    0
 }
 
 #[unsafe(no_mangle)]
@@ -550,21 +612,27 @@ pub extern "C" fn PyTSAN_HandleRead(obj: *const ffi::PyObject) -> c_int {
     }
     let stack = get_py_stack();
 
-    map_thread(|thread| {
-        let vaddr = obj as Addr;
-        let result = DETECTOR.handle_read(thread, vaddr, stack.clone());
-        if let Some(prev_write) = result {
-            let race = Race::new(
+    let vaddr = obj as Addr;
+    let mut race = None;
+    let result = map_thread(|thread| {
+        if let Some(prev_write) = DETECTOR.handle_read(thread, vaddr, stack.clone()) {
+            race = Some(Race::new(
                 stack,
                 AccessKind::Read,
                 prev_write.stack().clone(),
                 prev_write.kind(),
-            );
-            if let Err(e) = report_race_to_log(vaddr, race) {
-                eprintln!("failed to report race: {e}");
-            }
+            ));
         }
-    })
+    });
+    if result < 0 {
+        return result;
+    }
+    if let Some(race) = race
+        && let Err(e) = report_race_to_log(vaddr, race)
+    {
+        eprintln!("failed to report race: {e}");
+    }
+    0
 }
 
 #[cfg(test)]
