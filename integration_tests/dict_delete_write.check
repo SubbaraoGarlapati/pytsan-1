@@ -1,0 +1,7 @@
+; CHECK: ====================
+; CHECK-NEXT: WARNING: PyTSAN: write-write race on 0x{{[0-9a-f]+}} (dict):
+; CHECK: Current write:
+; CHECK-NEXT:   File '{{[^']+}}', line {{\d+}}, in {{deleter|writer}}
+; CHECK: Previous write:
+; CHECK-NEXT:   File '{{[^']+}}', line {{\d+}}, in {{deleter|writer}}
+; CHECK: ====================

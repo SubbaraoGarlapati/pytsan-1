@@ -172,6 +172,17 @@ dummy_func(
             ERROR_IF(err);
         }
 
+        override inst(DELETE_SUBSCR, (container, sub --)) {
+            /* del container[sub] */
+            PyObject *container_obj = PyStackRef_AsPyObjectBorrow(container);
+            int err = PyTSAN_HandleWrite(container_obj);
+            if (!err) {
+                err = PyObject_DelItem(container_obj, PyStackRef_AsPyObjectBorrow(sub));
+            }
+            DECREF_INPUTS();
+            ERROR_IF(err);
+        }
+
         override op(_LOAD_GLOBAL, ( -- res[1])) {
             PyObject *name = GETITEM(FRAME_CO_NAMES, oparg>>1);
             int tsan_err = PyTSAN_HandleRead(GLOBALS());

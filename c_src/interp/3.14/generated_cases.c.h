@@ -5388,9 +5388,16 @@
             _PyStackRef sub;
             sub = stack_pointer[-1];
             container = stack_pointer[-2];
+            PyObject *container_obj = PyStackRef_AsPyObjectBorrow(container);
             _PyFrame_SetStackPointer(frame, stack_pointer);
-            int err = PyObject_DelItem(PyStackRef_AsPyObjectBorrow(container),
-                                       PyStackRef_AsPyObjectBorrow(sub));
+            int err = PyTSAN_HandleWrite(container_obj);
+            stack_pointer = _PyFrame_GetStackPointer(frame);
+            if (!err) {
+                _PyFrame_SetStackPointer(frame, stack_pointer);
+                err = PyObject_DelItem(container_obj, PyStackRef_AsPyObjectBorrow(sub));
+                stack_pointer = _PyFrame_GetStackPointer(frame);
+            }
+            _PyFrame_SetStackPointer(frame, stack_pointer);
             _PyStackRef tmp = sub;
             sub = PyStackRef_NULL;
             stack_pointer[-1] = sub;

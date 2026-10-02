@@ -1,0 +1,4 @@
+; CHECK-NOT: in dict_deleter
+; CHECK-NOT: in dict_reader
+; CHECK-NOT: in list_deleter
+; CHECK-NOT: in list_reader

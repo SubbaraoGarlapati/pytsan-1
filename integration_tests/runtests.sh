@@ -44,14 +44,18 @@ EOF
 
 # TODO: delete when 3.13 support lands.
 PY314_ONLY=(
+    delete_subscr_locked
     deref_delete_read
     deref_locked
     deref_write_read
+    dict_delete_read
+    dict_delete_write
     exec_write_read
     global_delete_read
     global_locked
     global_write_read
     global_write_write
+    list_delete_read
 )
 
 SUPPORTS_GLOBALS=$(python3 -c 'import sys; print(int(sys.version_info >= (3, 14)))')
