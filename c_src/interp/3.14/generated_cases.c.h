@@ -1130,19 +1130,24 @@
                 stop = stack_pointer[-1];
                 start = stack_pointer[-2];
                 container = stack_pointer[-3];
+                PyObject *container_obj = PyStackRef_AsPyObjectBorrow(container);
                 _PyFrame_SetStackPointer(frame, stack_pointer);
                 PyObject *slice = _PyBuildSlice_ConsumeRefs(PyStackRef_AsPyObjectSteal(start),
                     PyStackRef_AsPyObjectSteal(stop));
                 stack_pointer = _PyFrame_GetStackPointer(frame);
-                PyObject *res_o;
-                if (slice == NULL) {
-                    res_o = NULL;
-                }
-                else {
+                PyObject *res_o = NULL;
+                if (slice != NULL) {
                     stack_pointer += -2;
                     assert(WITHIN_STACK_BOUNDS());
                     _PyFrame_SetStackPointer(frame, stack_pointer);
-                    res_o = PyObject_GetItem(PyStackRef_AsPyObjectBorrow(container), slice);
+                    int tsan_err = PyTSAN_HandleRead(container_obj);
+                    stack_pointer = _PyFrame_GetStackPointer(frame);
+                    if (tsan_err >= 0) {
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        res_o = PyObject_GetItem(container_obj, slice);
+                        stack_pointer = _PyFrame_GetStackPointer(frame);
+                    }
+                    _PyFrame_SetStackPointer(frame, stack_pointer);
                     Py_DECREF(slice);
                     stack_pointer = _PyFrame_GetStackPointer(frame);
                     stack_pointer += 2;
@@ -11493,6 +11498,7 @@
                 start = stack_pointer[-2];
                 container = stack_pointer[-3];
                 v = stack_pointer[-4];
+                PyObject *container_obj = PyStackRef_AsPyObjectBorrow(container);
                 _PyFrame_SetStackPointer(frame, stack_pointer);
                 PyObject *slice = _PyBuildSlice_ConsumeRefs(PyStackRef_AsPyObjectSteal(start),
                     PyStackRef_AsPyObjectSteal(stop));
@@ -11505,7 +11511,14 @@
                     stack_pointer += -2;
                     assert(WITHIN_STACK_BOUNDS());
                     _PyFrame_SetStackPointer(frame, stack_pointer);
-                    err = PyObject_SetItem(PyStackRef_AsPyObjectBorrow(container), slice, PyStackRef_AsPyObjectBorrow(v));
+                    err = PyTSAN_HandleWrite(container_obj);
+                    stack_pointer = _PyFrame_GetStackPointer(frame);
+                    if (!err) {
+                        _PyFrame_SetStackPointer(frame, stack_pointer);
+                        err = PyObject_SetItem(container_obj, slice, PyStackRef_AsPyObjectBorrow(v));
+                        stack_pointer = _PyFrame_GetStackPointer(frame);
+                    }
+                    _PyFrame_SetStackPointer(frame, stack_pointer);
                     Py_DECREF(slice);
                     stack_pointer = _PyFrame_GetStackPointer(frame);
                     stack_pointer += 2;

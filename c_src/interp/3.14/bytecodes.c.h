@@ -161,6 +161,42 @@ dummy_func(
             DECREF_INPUTS();
         }
 
+        override op(_BINARY_SLICE, (container, start, stop -- res)) {
+            PyObject *container_obj = PyStackRef_AsPyObjectBorrow(container);
+            PyObject *slice = _PyBuildSlice_ConsumeRefs(PyStackRef_AsPyObjectSteal(start),
+                                                        PyStackRef_AsPyObjectSteal(stop));
+            PyObject *res_o = NULL;
+            if (slice != NULL) {
+                int tsan_err = PyTSAN_HandleRead(container_obj);
+                if (tsan_err >= 0) {
+                    res_o = PyObject_GetItem(container_obj, slice);
+                }
+                Py_DECREF(slice);
+            }
+            PyStackRef_CLOSE(container);
+            ERROR_IF(res_o == NULL);
+            res = PyStackRef_FromPyObjectSteal(res_o);
+        }
+
+        override op(_STORE_SLICE, (v, container, start, stop -- )) {
+            PyObject *container_obj = PyStackRef_AsPyObjectBorrow(container);
+            PyObject *slice = _PyBuildSlice_ConsumeRefs(PyStackRef_AsPyObjectSteal(start),
+                                                        PyStackRef_AsPyObjectSteal(stop));
+            int err;
+            if (slice == NULL) {
+                err = 1;
+            }
+            else {
+                err = PyTSAN_HandleWrite(container_obj);
+                if (!err) {
+                    err = PyObject_SetItem(container_obj, slice, PyStackRef_AsPyObjectBorrow(v));
+                }
+                Py_DECREF(slice);
+            }
+            DECREF_INPUTS();
+            ERROR_IF(err);
+        }
+
         override op(_STORE_SUBSCR, (v, container, sub --)) {
             /* container[sub] = v */
             PyObject *container_obj = PyStackRef_AsPyObjectBorrow(container);

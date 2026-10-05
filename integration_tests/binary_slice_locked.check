@@ -1,0 +1,2 @@
+; CHECK-NOT: in slice_reader
+; CHECK-NOT: in slice_writer
