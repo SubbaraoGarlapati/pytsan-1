@@ -248,7 +248,7 @@ impl RaceDetector {
         F: FnOnce(&mut Var) -> T,
     {
         let mut var_map = self.vars.lock().unwrap();
-        let var = var_map.entry(vaddr).or_insert_with(|| Var::new());
+        let var = var_map.entry(vaddr).or_insert_with(Var::new);
         f(var)
     }
 
@@ -300,7 +300,7 @@ impl RaceDetector {
         F: FnMut(&mut Lock) -> T,
     {
         let mut lock_map = self.locks.lock().unwrap();
-        let lock = lock_map.entry(laddr).or_insert_with(|| Lock::new());
+        let lock = lock_map.entry(laddr).or_insert_with(Lock::new);
         f(lock)
     }
 
