@@ -8,7 +8,7 @@ use crate::vector_clock::{Epoch, ThreadID, VectorClock};
 static NEXT_THREAD_ID: AtomicU32 = AtomicU32::new(0);
 
 fn get_next_thread_id() -> ThreadID {
-    return NEXT_THREAD_ID.fetch_add(1, Ordering::Relaxed);
+    NEXT_THREAD_ID.fetch_add(1, Ordering::Relaxed)
 }
 
 #[derive(Debug)]
@@ -47,7 +47,7 @@ impl Thread {
     }
 
     pub fn epoch(&self) -> Epoch {
-        return self.vclock.get_epoch(self.id);
+        self.vclock.get_epoch(self.id)
     }
 
     pub fn incr_epoch(&mut self) {
