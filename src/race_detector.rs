@@ -182,7 +182,7 @@ struct VarReadIterator<'a> {
 
 impl<'a> VarReadIterator<'a> {
     fn new(var: &'a Var) -> Self {
-        VarReadIterator { var: var, idx: 0 }
+        VarReadIterator { var, idx: 0 }
     }
 }
 
