@@ -20,7 +20,7 @@ pub struct Thread {
 impl Thread {
     pub fn new(id: ThreadID) -> Self {
         let mut thread = Self {
-            id: id,
+            id,
             vclock: VectorClock::new(),
         };
         // Threads start with an epoch of 1 so that we can detect races that
@@ -73,7 +73,7 @@ fn new_thread() -> *mut Thread {
     let mut thread = Box::pin(Thread::new(id));
     let thread_ptr: *mut Thread = &mut *thread;
     let result = Python::attach(|py| -> PyResult<()> {
-        let holder = Bound::new(py, ThreadHolder { thread: thread })?;
+        let holder = Bound::new(py, ThreadHolder { thread })?;
         let pytsan = py.import("pytsan")?;
         let threads = pytsan.getattr("_THREADS")?;
         let name = format!("thread_{}", id);
