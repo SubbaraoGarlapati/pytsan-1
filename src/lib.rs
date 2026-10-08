@@ -63,8 +63,7 @@ fn initialize(py: Python, options: &Options) -> PyResult<()> {
     let ok = *INIT_SUCCEEDED.get_or_init(|| {
         if let Err(err) = race_detector::init_race_log(&options.log) {
             let path = options.log.clone().unwrap_or("stderr".to_string());
-            PyIOError::new_err(format!("Failed opening {0}: {1}", path, err.to_string()))
-                .restore(py);
+            PyIOError::new_err(format!("Failed opening {0}: {1}", path, err)).restore(py);
             return false;
         }
         if let Some(suppressions) = &options.suppressions {
