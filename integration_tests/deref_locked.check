@@ -1,1 +1,2 @@
-; CHECK-NOT: in increment
+; Protected cells must not race. Barrier attribute reports can include worker frames.
+; CHECK-NOT: WARNING: PyTSAN: {{.*}} (cell):

@@ -32,7 +32,9 @@ pub fn get_source_line(filename: &str, lineno: i32) -> Option<String> {
 mod tests {
     use super::*;
 
-    const TEST_FILE: &str = "src/testdata/linecache_test.txt";
+    fn test_file() -> String {
+        crate::test_fixture("linecache_test.txt")
+    }
 
     #[test]
     fn test_nonexistent_file() {
@@ -41,23 +43,29 @@ mod tests {
 
     #[test]
     fn test_invalid_line_numbers() {
-        assert!(get_source_line(TEST_FILE, 0).is_none());
-        assert!(get_source_line(TEST_FILE, -1).is_none());
-        assert!(get_source_line(TEST_FILE, -100).is_none());
+        assert!(get_source_line(&test_file(), 0).is_none());
+        assert!(get_source_line(&test_file(), -1).is_none());
+        assert!(get_source_line(&test_file(), -100).is_none());
     }
 
     #[test]
     fn test_read_lines() {
-        assert_eq!(get_source_line(TEST_FILE, 1), Some("line one".to_string()));
-        assert_eq!(get_source_line(TEST_FILE, 2), Some("line two".to_string()));
         assert_eq!(
-            get_source_line(TEST_FILE, 3),
+            get_source_line(&test_file(), 1),
+            Some("line one".to_string())
+        );
+        assert_eq!(
+            get_source_line(&test_file(), 2),
+            Some("line two".to_string())
+        );
+        assert_eq!(
+            get_source_line(&test_file(), 3),
             Some("line three".to_string())
         );
     }
 
     #[test]
     fn test_out_of_bounds_line() {
-        assert!(get_source_line(TEST_FILE, 100).is_none());
+        assert!(get_source_line(&test_file(), 100).is_none());
     }
 }

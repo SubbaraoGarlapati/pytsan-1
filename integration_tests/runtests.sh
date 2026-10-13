@@ -34,8 +34,25 @@ maturin develop --manifest-path "${REPO_ROOT}/Cargo.toml"
 log "Running initialization tests"
 python3 -m unittest "${REPO_ROOT}/python/tests/test_enable.py"
 
-log "Setting up sitecustomize"
+log "Running attribute negative and semantic tests"
+python3 "${REPO_ROOT}/python/tests/test_attributes.py"
+
 PY_VERSION=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
+if [[ "${PY_VERSION}" == "3.14" ]]; then
+    for ATTRIBUTE_CASE in instance slots module class builtins; do
+        CHECK_PREFIX=CHECK
+        if [[ "${ATTRIBUTE_CASE}" == "builtins" ]]; then
+            CHECK_PREFIX=BUILTINS
+        fi
+        log "Running attribute races: ${ATTRIBUTE_CASE}"
+        PYTSAN_ATTRIBUTE_CASE="${ATTRIBUTE_CASE}" python3 "${TESTS_DIR}/attributes.py" 2>&1 |
+            filecheck --check-prefix="${CHECK_PREFIX}" "${TESTS_DIR}/attributes.check"
+    done
+else
+    log "Skipping attribute races: attribute instrumentation requires Python 3.14"
+fi
+
+log "Setting up sitecustomize"
 PY_VERSION_SUFFIX=$(python3 -c 'import sys; print("t" if " free-threading build " in sys.version else "")')
 cat <<EOF > ${VENV_DIR}/lib/python${PY_VERSION}${PY_VERSION_SUFFIX}/site-packages/sitecustomize.py
 import pytsan
@@ -84,6 +101,9 @@ for TEST in ${TESTS_DIR}/*.py; do
     CHECK="${TESTS_DIR}/${TEST_NAME%.*}.check"
     if [[ ! -f "${CHECK}" ]]; then
         fail "Missing corresponding check file for ${TEST}, ${CHECK}"
+    fi
+    if [[ "${TEST_NAME}" == "attributes.py" ]]; then
+        continue
     fi
     log "Running $TEST"
     python3 $TEST 2>&1 | filecheck --allow-empty ${CHECK}

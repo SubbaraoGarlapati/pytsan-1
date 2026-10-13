@@ -348,6 +348,46 @@ dummy_func(
             PyCell_SetTakeRef(cell, PyStackRef_AsPyObjectSteal(v));
         }
 
+        override op(_LOAD_ATTR, (owner -- attr, self_or_null[oparg&1])) {
+            PyObject *name = GETITEM(FRAME_CO_NAMES, oparg >> 1);
+            int err = PyTSAN_HandleAttrRead(PyStackRef_AsPyObjectBorrow(owner), name);
+            if (err < 0) {
+                ERROR_NO_POP();
+            }
+            if (oparg & 1) {
+                attr = _Py_LoadAttr_StackRefSteal(tstate, owner, name, self_or_null);
+                DEAD(owner);
+                ERROR_IF(PyStackRef_IsNull(attr));
+            }
+            else {
+                PyObject *attr_o = PyObject_GetAttr(PyStackRef_AsPyObjectBorrow(owner), name);
+                PyStackRef_CLOSE(owner);
+                ERROR_IF(attr_o == NULL);
+                attr = PyStackRef_FromPyObjectSteal(attr_o);
+            }
+        }
+
+        override op(_STORE_ATTR, (v, owner --)) {
+            PyObject *name = GETITEM(FRAME_CO_NAMES, oparg);
+            int err = PyTSAN_HandleAttrWrite(PyStackRef_AsPyObjectBorrow(owner), name);
+            if (err == 0) {
+                err = PyObject_SetAttr(PyStackRef_AsPyObjectBorrow(owner),
+                                       name, PyStackRef_AsPyObjectBorrow(v));
+            }
+            DECREF_INPUTS();
+            ERROR_IF(err);
+        }
+
+        override inst(DELETE_ATTR, (owner --)) {
+            PyObject *name = GETITEM(FRAME_CO_NAMES, oparg);
+            int err = PyTSAN_HandleAttrWrite(PyStackRef_AsPyObjectBorrow(owner), name);
+            if (err == 0) {
+                err = PyObject_DelAttr(PyStackRef_AsPyObjectBorrow(owner), name);
+            }
+            PyStackRef_CLOSE(owner);
+            ERROR_IF(err);
+        }
+
 // END BYTECODES //
 
     }
