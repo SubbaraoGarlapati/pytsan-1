@@ -12,6 +12,12 @@ pub mod suppressions;
 pub mod thread;
 pub mod vector_clock;
 
+#[cfg(test)]
+pub(crate) fn test_fixture(name: &str) -> String {
+    let directory = env::var("PYTSAN_TESTDATA").unwrap_or_else(|_| "src/testdata".to_owned());
+    format!("{directory}/{name}")
+}
+
 static INIT_SUCCEEDED: OnceLock<bool> = OnceLock::new();
 
 unsafe extern "C" {

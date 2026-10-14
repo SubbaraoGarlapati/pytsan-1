@@ -9,6 +9,8 @@ int PyTSAN_HandleLock(const PyObject* lock);
 int PyTSAN_HandleUnlock(const PyObject* lock);
 int PyTSAN_HandleWrite(const PyObject* obj);
 int PyTSAN_HandleRead(const PyObject* obj);
+int PyTSAN_HandleAttrWrite(const PyObject* obj, PyObject* name);
+int PyTSAN_HandleAttrRead(const PyObject* obj, PyObject* name);
 
 // Frame iteration helpers for Rust - opaque frame pointer.
 struct _PyInterpreterFrame* PyTSAN_GetFirstFrame(void);

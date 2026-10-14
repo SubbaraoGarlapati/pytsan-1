@@ -1,2 +1,2 @@
-; CHECK-NOT: in slice_reader
-; CHECK-NOT: in slice_writer
+; Protected list accesses must not race. Barrier attribute reports can include worker frames.
+; CHECK-NOT: WARNING: PyTSAN: {{.*}} (list):

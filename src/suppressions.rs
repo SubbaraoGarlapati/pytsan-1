@@ -283,11 +283,12 @@ mod tests {
     #[test]
     fn test_load_and_check_suppressions() {
         // Load suppressions (this will only succeed once).
-        let result = load_suppressions("src/testdata/suppressions_test.txt");
+        let fixture = crate::test_fixture("suppressions_test.txt");
+        let result = load_suppressions(&fixture);
         assert_eq!(result.unwrap(), 2);
 
         // Second load should fail with AlreadyExists
-        let result2 = load_suppressions("src/testdata/suppressions_test.txt");
+        let result2 = load_suppressions(&fixture);
         assert!(result2.is_err());
         assert_eq!(
             result2.unwrap_err().kind(),

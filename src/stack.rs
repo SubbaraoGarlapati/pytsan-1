@@ -108,15 +108,16 @@ mod tests {
 
     #[test]
     fn test_print_stack_with_source_line() {
+        let filename = crate::test_fixture("linecache_test.txt");
         let stack = vec![CallStackEntry {
-            filename: "src/testdata/linecache_test.txt".to_string(),
+            filename: filename.clone(),
             codename: "test_func".to_string(),
             lineno: 1,
         }];
         let mut buffer: Vec<u8> = Vec::new();
         print_stack(&stack, &mut buffer).unwrap();
         let output = String::from_utf8(buffer).unwrap();
-        assert!(output.contains("File 'src/testdata/linecache_test.txt', line 1, in test_func"));
+        assert!(output.contains(&format!("File '{filename}', line 1, in test_func")));
         assert!(output.contains("line one"));
     }
 

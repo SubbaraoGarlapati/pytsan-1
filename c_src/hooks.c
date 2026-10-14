@@ -4,6 +4,7 @@
 
 #include <stdbool.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "pytsan.h"
 
@@ -161,6 +162,56 @@ static const Hook list_hooks[] = {
   HOOK("sort", PyTSAN_list_sort),
 };
 
+// The original vectorcalls are captured at runtime when hooks are installed.
+// NOLINTBEGIN(facebook-avoid-non-const-global-variables)
+#define DEFINE_ATTRIBUTE_BUILTIN(name, min_args, max_args, hook)               \
+static vectorcallfunc name##_vectorcall_original;                             \
+static PyObject* name##_vectorcall(                                          \
+    PyObject* callable, PyObject* const* args, size_t nargsf, PyObject* kwnames) { \
+    Py_ssize_t nargs = PyVectorcall_NARGS(nargsf);                             \
+    if ((kwnames == NULL || PyTuple_GET_SIZE(kwnames) == 0) &&                 \
+        nargs >= min_args && nargs <= max_args && PyUnicode_Check(args[1])) { \
+        if (hook(args[0], args[1]) < 0) {                                    \
+            return NULL;                                                     \
+        }                                                                    \
+    }                                                                        \
+    return name##_vectorcall_original(callable, args, nargsf, kwnames);        \
+}
+
+DEFINE_ATTRIBUTE_BUILTIN(getattr, 2, 3, PyTSAN_HandleAttrRead)
+DEFINE_ATTRIBUTE_BUILTIN(hasattr, 2, 2, PyTSAN_HandleAttrRead)
+DEFINE_ATTRIBUTE_BUILTIN(setattr, 3, 3, PyTSAN_HandleAttrWrite)
+DEFINE_ATTRIBUTE_BUILTIN(delattr, 2, 2, PyTSAN_HandleAttrWrite)
+// NOLINTEND(facebook-avoid-non-const-global-variables)
+
+static int install_attribute_builtins(void) {
+    const char* names[] = {"getattr", "hasattr", "setattr", "delattr"};
+    vectorcallfunc replacements[] = {
+        getattr_vectorcall, hasattr_vectorcall, setattr_vectorcall, delattr_vectorcall
+    };
+    vectorcallfunc* originals[] = {
+        &getattr_vectorcall_original, &hasattr_vectorcall_original,
+        &setattr_vectorcall_original, &delattr_vectorcall_original
+    };
+    PyObject* builtins = PyEval_GetBuiltins();
+    PyObject* functions[ARRAY_SIZE(names)];
+    for (size_t i = 0; i < ARRAY_SIZE(names); i++) {
+        functions[i] = PyDict_GetItemString(builtins, names[i]);
+        if (functions[i] == NULL || !PyCFunction_Check(functions[i]) ||
+            strcmp(((PyCFunctionObject*)functions[i])->m_ml->ml_name, names[i]) != 0 ||
+            PyVectorcall_Function(functions[i]) == NULL) {
+            PyErr_Format(PyExc_RuntimeError, "unsupported builtins.%s", names[i]);
+            return -1;
+        }
+    }
+    for (size_t i = 0; i < ARRAY_SIZE(names); i++) {
+        *originals[i] = PyVectorcall_Function(functions[i]);
+        // Changing ml_meth would also change the builtin's hash and equality.
+        ((PyCFunctionObject*)functions[i])->vectorcall = replacements[i];
+    }
+    return 0;
+}
+
 typedef struct {
     const Hook* hooks;
     size_t num_hooks;
@@ -285,6 +336,11 @@ int PyTSAN_InitHooks() {
     list_binding = make_hook_binding(&PyList_Type, list_hooks, ARRAY_SIZE(list_hooks));
     if (list_binding == NULL) {
         res = -1;
+        goto done;
+    }
+
+    res = install_attribute_builtins();
+    if (res < 0) {
         goto done;
     }
 

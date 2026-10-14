@@ -1,5 +1,4 @@
-; CHECK: ====================
-; CHECK-NEXT: WARNING: PyTSAN: {{read-write|write-read}} race on 0x
+; CHECK: WARNING: PyTSAN: {{read-write|write-read}} race on 0x{{[0-9a-f]+}} (dict):
 ; CHECK: Current {{read|write}}:
 ; CHECK-NEXT:   File '<exec_{{reader|writer}}>', line 1, in <module>
 ; CHECK: Previous {{read|write}}:
