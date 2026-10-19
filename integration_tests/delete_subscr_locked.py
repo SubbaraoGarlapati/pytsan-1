@@ -49,5 +49,8 @@ def main():
     run_pair(list_deleter, list_reader, ["value"])
 
 
+MIN_PYTHON = (3, 14)
+
+
 if __name__ == "__main__":
     main()

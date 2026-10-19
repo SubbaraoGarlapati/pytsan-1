@@ -1,0 +1,55 @@
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x{{[0-9a-f]+}} (Shared):
+; CHECK-NEXT: Attribute: "builtin_value"
+; CHECK-NEXT: Current {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(getattr_reader|setattr_writer)}}
+; CHECK: Previous {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(getattr_reader|setattr_writer)}}
+; CHECK: ====================
+
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x{{[0-9a-f]+}} (Shared):
+; CHECK-NEXT: Attribute: "value"
+; CHECK-NEXT: Current {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(alias_reader|alias_writer)}}
+; CHECK: Previous {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(alias_reader|alias_writer)}}
+; CHECK: ====================
+
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x{{[0-9a-f]+}} (Shared):
+; CHECK-NEXT: Attribute: "quoted\"\\\u000a\u0000"
+; CHECK-NEXT: Current {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(alias_reader|alias_writer)}}
+; CHECK: Previous {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(alias_reader|alias_writer)}}
+; CHECK: ====================
+
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x{{[0-9a-f]+}} (Shared):
+; CHECK-NEXT: Attribute: "surrogate\ud800"
+; CHECK-NEXT: Current {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(alias_reader|alias_writer)}}
+; CHECK: Previous {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(alias_reader|alias_writer)}}
+; CHECK: ====================
+
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x{{[0-9a-f]+}} (Shared):
+; CHECK-NEXT: Attribute: ""
+; CHECK-NEXT: Current {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(alias_reader|alias_writer)}}
+; CHECK: Previous {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(alias_reader|alias_writer)}}
+; CHECK: ====================
+
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x{{[0-9a-f]+}} (Shared):
+; CHECK-NEXT: Attribute: "café🙂"
+; CHECK-NEXT: Current {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(alias_reader|alias_writer)}}
+; CHECK: Previous {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(alias_reader|alias_writer)}}
+; CHECK: ====================
+
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x{{[0-9a-f]+}} (Shared):
+; CHECK-NEXT: Attribute: "deleted"
+; CHECK-NEXT: Current {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(hasattr_reader|delattr_writer)}}
+; CHECK: Previous {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(hasattr_reader|delattr_writer)}}
+; CHECK: ====================

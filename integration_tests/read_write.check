@@ -1,6 +1,6 @@
-; CHECK: WARNING: PyTSAN: {{read-write|write-read}} race on 0x{{[0-9a-f]+}} (list):
-; CHECK: Current {{read|write}}:
-; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{reader|writer}}
-; CHECK: Previous {{read|write}}:
-; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{reader|writer}}
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x{{[0-9a-f]+}} (list):
+; CHECK: Current {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(reader|writer)}}
+; CHECK: Previous {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(reader|writer)}}
 ; CHECK: ====================

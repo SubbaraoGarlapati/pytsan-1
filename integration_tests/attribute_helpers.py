@@ -1,11 +1,6 @@
-import os
 import threading
 from collections.abc import Callable
-from pathlib import Path
-from types import ModuleType
 from typing import Any
-
-import pytsan
 
 
 _GETATTR = getattr
@@ -112,29 +107,10 @@ def builtin_races() -> None:
     runtest(obj, hasattr_reader, delattr_writer)
 
 
-def main() -> None:
-    case = os.environ.get("PYTSAN_ATTRIBUTE_CASE", "instance")
-    if case == "builtins":
-        builtin_races()
-        return
-    if case == "instance":
-        obj: Any = Shared()
-    elif case == "slots":
-        obj = Slotted()
-    elif case == "module":
-        obj = ModuleType("attribute_test_module")
-    elif case == "class":
-        obj = type("AttributeClass", (), {})
-    else:
-        raise ValueError(f"Unknown attribute case: {case}")
+def attribute_races(obj: Any) -> None:
     for name in ("value", "increment", "deleted"):
         setattr(obj, name, 0)
     runtest(obj, read_value, write_value)
     runtest(obj, write_value, write_again)
     runtest(obj, read_deleted, delete_value)
     runtest(obj, increment, increment)
-
-
-if __name__ == "__main__":
-    pytsan.enable(suppressions=str(Path(__file__).with_name("suppressions.txt")))
-    main()

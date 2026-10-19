@@ -1,0 +1,8 @@
+from .attribute_helpers import Slotted, attribute_races
+
+
+MIN_PYTHON = (3, 14)
+
+
+def main() -> None:
+    attribute_races(Slotted())
