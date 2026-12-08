@@ -1,0 +1,44 @@
+; Copyright (c) Meta Platforms, Inc. and affiliates.
+
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     LIST.pop
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     LIST.clear
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     LIST.append
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     LIST.insert
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     LIST.extend
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     LIST.remove
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     LIST.reverse
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     LIST.sort
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     LIST.__getitem__
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     LIST.__reversed__
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     LIST.__sizeof__
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     LIST.copy
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     LIST.index
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     LIST.count
+; CHECK: ====================

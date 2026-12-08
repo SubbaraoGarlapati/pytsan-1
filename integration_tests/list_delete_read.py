@@ -1,0 +1,37 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+
+import threading
+
+SHARED = ["value"]
+
+
+def deleter(barrier):
+    barrier.wait()
+    del SHARED[0]
+
+
+def reader(barrier):
+    barrier.wait()
+    try:
+        return SHARED[0]
+    except IndexError:
+        return None
+
+
+def main():
+    barrier = threading.Barrier(2)
+    threads = [
+        threading.Thread(target=deleter, args=(barrier,)),
+        threading.Thread(target=reader, args=(barrier,)),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+
+MIN_PYTHON = (3, 14)
+
+
+if __name__ == "__main__":
+    main()

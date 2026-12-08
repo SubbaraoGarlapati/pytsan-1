@@ -1,0 +1,41 @@
+; Copyright (c) Meta Platforms, Inc. and affiliates.
+
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     DICT.pop
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     DICT.popitem
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     DICT.clear
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     DICT.update
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     DICT.setdefault
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     DICT.get
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     DICT.copy
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     DICT.keys
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     DICT.items
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     DICT.values
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     DICT.__contains__
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     DICT.__getitem__
+; CHECK: ====================
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x
+; CHECK:     DICT.__sizeof__
+; CHECK: ====================

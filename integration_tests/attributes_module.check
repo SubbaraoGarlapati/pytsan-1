@@ -1,0 +1,33 @@
+; Copyright (c) Meta Platforms, Inc. and affiliates.
+
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x{{[0-9a-f]+}} (module):
+; CHECK-NEXT: Attribute: "value"
+; CHECK-NEXT: Current {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(read_value|write_value)}}
+; CHECK: Previous {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(read_value|write_value)}}
+; CHECK: ====================
+
+; CHECK: WARNING: PyTSAN: write-write race on 0x{{[0-9a-f]+}} (module):
+; CHECK-NEXT: Attribute: "value"
+; CHECK-NEXT: Current write:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(write_value|write_again)}}
+; CHECK: Previous write:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(write_value|write_again)}}
+; CHECK: ====================
+
+; CHECK: WARNING: PyTSAN: {{(read-write|write-read)}} race on 0x{{[0-9a-f]+}} (module):
+; CHECK-NEXT: Attribute: "deleted"
+; CHECK-NEXT: Current {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(read_deleted|delete_value)}}
+; CHECK: Previous {{(read|write)}}:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in {{(read_deleted|delete_value)}}
+; CHECK: ====================
+
+; CHECK: WARNING: PyTSAN: write-write race on 0x{{[0-9a-f]+}} (module):
+; CHECK-NEXT: Attribute: "increment"
+; CHECK-NEXT: Current write:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in increment
+; CHECK: Previous write:
+; CHECK-NEXT:   File '{{[^']+}}', line {{[0-9]+}}, in increment
+; CHECK: ====================

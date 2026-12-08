@@ -1,0 +1,4 @@
+# Known races in the stdlib:
+race_top:threading.py:current_thread
+# Ignore thread-teardown reports when checking the test case's own accesses.
+race_top:threading.py:_delete

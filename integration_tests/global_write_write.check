@@ -1,0 +1,8 @@
+; Copyright (c) Meta Platforms, Inc. and affiliates.
+
+; CHECK: WARNING: PyTSAN: write-write race on 0x{{[0-9a-f]+}} (globals of '{{([^']+\.global_write_write|__main__)}}'):
+; CHECK: Current write:
+; CHECK-NEXT:   File '{{[^']+}}', line 11, in global_writer
+; CHECK: Previous write:
+; CHECK-NEXT:   File '{{[^']+}}', line 11, in global_writer
+; CHECK: ====================

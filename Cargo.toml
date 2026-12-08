@@ -1,0 +1,16 @@
+[package]
+name = "pytsan"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "pytsan"
+crate-type = ["cdylib"]
+
+[dependencies]
+glob-match = "0.2.1"
+pyo3 = "0.29.0"
+
+[build-dependencies]
+cc = "1.2.35"
+pyo3-build-config = { version = "0.26.0", features = ["resolve-config"] }

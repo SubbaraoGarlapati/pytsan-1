@@ -1,0 +1,4 @@
+; Copyright (c) Meta Platforms, Inc. and affiliates.
+
+; Protected container accesses must not race. Barrier attribute reports can include worker frames.
+; CHECK-NOT: WARNING: PyTSAN: {{.*}} ({{(dict|list)}}):
