@@ -4,12 +4,25 @@ build-backend = "maturin"
 
 [project]
 name = "pytsan"
+description = "A data race detector for pure Python code"
+readme = "README.md"
+license = "MIT AND PSF-2.0"
+license-files = ["LICENSE", "c_src/interp/LICENSE-CPython"]
 requires-python = ">=3.13,<3.15"
 classifiers = [
     "Programming Language :: Rust",
     "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: Free Threading",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Software Development :: Debuggers",
+    "Topic :: Software Development :: Testing",
 ]
 dynamic = ["version"]
+
+[project.urls]
+Repository = "https://github.com/facebookexperimental/pytsan"
 
 [tool.maturin]
 features = ["pyo3/extension-module"]
