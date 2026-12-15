@@ -1,0 +1,129 @@
+name: Release
+
+on:
+  # Publishing a GitHub Release builds the wheels and uploads them to PyPI.
+  release:
+    types: [published]
+  # A manual run only builds the wheels and sdist (downloadable from the run's
+  # artifacts) unless `publish` is checked.
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Upload to PyPI after building'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build_wheels:
+    if: github.repository == 'facebookexperimental/pytsan'
+    name: Build wheels (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: x86_64
+          - runner: ubuntu-24.04-arm
+            target: aarch64
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      # PyTSAN builds against each CPython version's internals, so it needs a
+      # separate wheel per version and per GIL/free-threaded build.
+      - name: Build wheels
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: '2_28'
+          args: --release --out dist -i python3.13 python3.13t python3.14 python3.14t
+
+      - name: Upload wheel artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: wheels-${{ matrix.target }}
+          path: dist/*.whl
+
+  smoke_test:
+    if: github.repository == 'facebookexperimental/pytsan'
+    name: Smoke test (${{ matrix.target }}, ${{ matrix.python }})
+    needs: build_wheels
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        python: ['3.13', '3.13t', '3.14', '3.14t']
+        include:
+          - runner: ubuntu-latest
+            target: x86_64
+          - runner: ubuntu-24.04-arm
+            target: aarch64
+
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Download wheels
+        uses: actions/download-artifact@v8
+        with:
+          name: wheels-${{ matrix.target }}
+          path: dist
+
+      - name: Install and import
+        env:
+          PYTHON_TLBC: '0'
+        run: |
+          python -m pip install --no-index --find-links dist pytsan
+          python -c "import pytsan; pytsan.enable(); print('ok')"
+
+  build_sdist:
+    if: github.repository == 'facebookexperimental/pytsan'
+    name: Build sdist
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Build sdist
+        uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist
+
+      - name: Upload sdist artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+
+  publish:
+    if: >-
+      github.repository == 'facebookexperimental/pytsan' &&
+      (github.event_name == 'release' || inputs.publish)
+    name: Publish to PyPI
+    needs: [smoke_test, build_sdist]
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write  # Trusted publishing (OIDC)
+
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List distribution files
+        run: ls -la dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
